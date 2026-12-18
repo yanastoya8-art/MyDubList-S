@@ -92,62 +92,59 @@ function unofficial(media, details) {
     "jake paul","sidemen","sssniperwolf","dude perfect","mythical entertainment","jubilee media"
   ].some(term => text.includes(term));
 }
-async function loadAniMapGlobalIndex() {
-  if (aniMapGlobalIndex) return aniMapGlobalIndex;
-  if (aniMapGlobalIndexPromise) return aniMapGlobalIndexPromise;
-  aniMapGlobalIndexPromise = (async () => {
-    const response = await fetch("https://animap.id/api/map/anilist", {
-      headers: { accept:"application/json", "user-agent":"Eclipse-MyDubList/1.0" },
-      signal: AbortSignal.timeout(1500),
-      cf: { cacheEverything:true, cacheTtl:86400 }
-    });
-    if (!response.ok) throw new Error("AniMap global index HTTP " + response.status);
-    const payload = await response.json();
-    const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.data) ? payload.data : []);
-    if (!rows.length || rows.length > 100000) throw new Error("AniMap global index shape/size invalid.");
-    const index = new Map();
-    for (const row of rows) {
-      const rawAniListIDs = Array.isArray(row.anilist_id) ? row.anilist_id : [row.anilist_id || row.anilistId];
-      const rawMALIDs = Array.isArray(row.mal_id) ? row.mal_id : [row.mal_id || row.malId];
-      const tmdbRefs = Array.isArray(row.tmdb_id) ? row.tmdb_id : [];
-      const tvdbIDs = Array.isArray(row.tvdb_id) ? row.tvdb_id : [];
-      for (const rawID of rawAniListIDs) {
-        const id = Number(rawID);
-        if (!Number.isInteger(id) || id <= 0) continue;
-        const mappings = tmdbRefs.map(ref => {
-          const tmdbID = Number(ref.id || ref.tmdb_id || ref.tmdbId);
-          const type = String(ref.type || ref.media_type || "").toLowerCase();
-          if (!Number.isInteger(tmdbID) || tmdbID <= 0) return null;
-          return {
-            anilistId:id,
-            malId:Number(rawMALIDs[0]) || null,
-            tmdbShowId:type === "tv" ? tmdbID : null,
-            tmdbMovieId:type === "movie" ? tmdbID : null,
-            tmdbSeason:null,
-            tvdbId:Number(tvdbIDs[0]) || null,
-            tvdbSeason:null,
-            tvdbEpisodeOffset:null,
-            mediaType:type || null
-          };
-        }).filter(Boolean);
-        if (mappings.length) index.set(id, mappings);
-      }
-    }
-    aniMapGlobalIndex = index;
-    return index;
-  })().finally(() => { aniMapGlobalIndexPromise = null; });
-  return aniMapGlobalIndexPromise;
-}
 async function resolveAniMap(media) {
-  const id = Number(media.id);
-  if (!Number.isInteger(id) || id <= 0) return [];
-  const cached = aniMapCache.get(id);
+  const malId = Number(media.idMal);
+  const anilistId = Number(media.id);
+  if (!Number.isInteger(malId) || malId <= 0 || !Number.isInteger(anilistId) || anilistId <= 0) return [];
+  const cached = aniMapCache.get(anilistId);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const index = await loadAniMapGlobalIndex();
-  const mappings = index.get(id) || [];
-  aniMapCache.set(id,{value:mappings,expiresAt:Date.now()+CACHE_TTL_MS});
+
+  // AniMap's documented legacy lookup is keyed by MAL ID. The former
+  // /api/map/anilist global-index parser assumed an unsupported payload shape.
+  const response = await fetch("https://animap.id/api/map/" + malId, {
+    headers: { accept:"application/json", "user-agent":"Eclipse-MyDubList/1.0" },
+    signal: AbortSignal.timeout(1800),
+    cf: { cacheEverything:true, cacheTtl:86400 }
+  });
+  if (response.status === 404) {
+    aniMapCache.set(anilistId,{value:[],expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
+    return [];
+  }
+  if (!response.ok) throw new Error("AniMap MAL lookup HTTP " + response.status);
+  const payload = await response.json();
+  const row = Array.isArray(payload) ? payload[0] : payload;
+  if (!row || typeof row !== "object") {
+    aniMapCache.set(anilistId,{value:[],expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
+    return [];
+  }
+  const rawTMDB = Array.isArray(row.tmdb_id) ? row.tmdb_id :
+    Array.isArray(row.tmdb_ids) ? row.tmdb_ids : [];
+  const tvdbIDs = Array.isArray(row.tvdb_id) ? row.tvdb_id :
+    Array.isArray(row.tvdb_ids) ? row.tvdb_ids : [];
+  const rawAniListIDs = Array.isArray(row.anilist_id) ? row.anilist_id : [row.anilist_id || anilistId];
+  const mappings = rawTMDB.map(ref => {
+    const tmdbId = Number(ref?.id || ref?.tmdb_id || ref?.tmdbId);
+    const type = String(ref?.type || ref?.media_type || "").toLowerCase();
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0 || !["tv","movie"].includes(type)) return null;
+    return {
+      anilistId,
+      relatedAniListIds: rawAniListIDs.map(Number).filter(Number.isInteger),
+      malId,
+      tmdbShowId:type === "tv" ? tmdbId : null,
+      tmdbMovieId:type === "movie" ? tmdbId : null,
+      tmdbSeason:null,
+      tvdbId:Number(tvdbIDs[0]) || null,
+      tvdbSeason:null,
+      tvdbEpisodeOffset:null,
+      mediaType:type,
+      mappingTitle:row.title || null,
+      mappingYear:Number(row.year) || null
+    };
+  }).filter(Boolean);
+  aniMapCache.set(anilistId,{value:mappings,expiresAt:Date.now()+(mappings.length?CACHE_TTL_MS:UNKNOWN_CACHE_TTL_MS)});
   return mappings;
 }
+
 async function searchTMDBTitle(media, env) {
   const movie = media.format === "MOVIE";
   const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
