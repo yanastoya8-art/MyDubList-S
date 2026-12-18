@@ -374,8 +374,9 @@ async function handleAnimeSearch(request, env) {
     .filter(([key]) => !["page", "providerPage", "providerOffset"].includes(key))
     .sort(([a], [b]) => a.localeCompare(b)));
   const cursorKey = JSON.stringify(cursorFilters);
-  const savedCursor = !hasExplicitCursor && logicalPage > 1
+  const cachedCursor = !hasExplicitCursor && logicalPage > 1
     ? browseCursorCache.get(cursorKey + ":" + logicalPage) : null;
+  const savedCursor = cachedCursor && cachedCursor.expiresAt > Date.now() ? cachedCursor : null;
   const page = Math.max(1, Math.min(20000,
     hasExplicitCursor ? Number(filters.providerPage) : (savedCursor?.page || logicalPage)));
   let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1,
