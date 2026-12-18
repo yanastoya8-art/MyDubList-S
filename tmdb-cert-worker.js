@@ -1,6 +1,7 @@
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
 const cache = new Map();
+const aniMapCache = new Map();
 
 function normalizeTitle(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -87,16 +88,61 @@ function unofficial(media, details) {
     "jake paul","sidemen","sssniperwolf","dude perfect","mythical entertainment","jubilee media"
   ].some(term => text.includes(term));
 }
+async function resolveAniMap(media) {
+  const id = Number(media.id);
+  if (!Number.isInteger(id) || id <= 0) return [];
+  const cached = aniMapCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const url = "https://animap.s0n1c.ca/mappings/" + id + "?mapping_key=anilist";
+  const response = await fetch(url, {
+    headers: { accept: "application/json", "user-agent": "Eclipse-MyDubList/1.0" },
+    signal: AbortSignal.timeout(2500),
+    cf: { cacheEverything: true, cacheTtl: 86400 }
+  });
+  if (response.status === 404) {
+    aniMapCache.set(id,{value:[],expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
+    return [];
+  }
+  if (!response.ok) throw new Error("AniMap mapping lookup HTTP " + response.status);
+  const payload = await response.json();
+  const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.mappings) ? payload.mappings : []);
+  const mappings = rows.filter(row => row && (
+    Number(row.anilist_id || row.anilistId) === id ||
+    row.anilist_id == null && row.anilistId == null
+  )).map(row => ({
+    anilistId: Number(row.anilist_id || row.anilistId || id),
+    malId: Number(row.mal_id || row.malId || media.idMal) || null,
+    tmdbShowId: Number(row.tmdb_show_id || row.tmdbShowId) || null,
+    tmdbMovieId: Number(row.tmdb_movie_id || row.tmdbMovieId) || null,
+    tmdbSeason: Number.isInteger(Number(row.tmdb_season ?? row.tmdbSeason)) ? Number(row.tmdb_season ?? row.tmdbSeason) : null,
+    tvdbId: Number(row.tvdb_id || row.tvdbId) || null,
+    tvdbSeason: Number.isInteger(Number(row.tvdb_season ?? row.tvdbSeason)) ? Number(row.tvdb_season ?? row.tvdbSeason) : null,
+    tvdbEpisodeOffset: Number.isInteger(Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset)) ? Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset) : null,
+    mediaType: row.media_type || row.mediaType || null
+  }));
+  aniMapCache.set(id,{value:mappings,expiresAt:Date.now()+CACHE_TTL_MS});
+  return mappings;
+}
+
 async function resolve(media, env) {
   const key = String(media.idMal);
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const aniMapMappings = await resolveAniMap(media);
   const movie = media.format === "MOVIE";
-  const mediaType = movie ? "movie" : "tv";
+  const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
+  const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
+  const mapped = movie ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
+  const mediaType = mapped?.tmdbMovieId ? "movie" : "tv";
   const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
   const year = Number(media.startDate?.year) || undefined;
   let match = null, best = 0;
-  for (const title of titles) {
+  if (mapped?.tmdbMovieId || mapped?.tmdbShowId) {
+    const tmdbId = mapped.tmdbMovieId || mapped.tmdbShowId;
+    match = { id: tmdbId, title: media.title?.english || media.title?.romaji, name: media.title?.english || media.title?.romaji };
+    best = 1;
+  }
+  for (const title of (match ? [] : titles)) {
     const payload = await tmdb(movie ? "/search/movie" : "/search/tv", {
       query:title, include_adult:false, language:"en-US", page:1,
       ...(movie ? { year } : { first_air_date_year:year })
@@ -125,6 +171,8 @@ async function resolve(media, env) {
   const value = rating ? {
     idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
     title:movie ? match.title : match.name,
+    aniMapMappings,
+    canonicalMappingSource: mapped ? "AniMap" : "TMDB title match",
     certification:rating.certification, region:rating.region, age:rating.age,
     overview:details.overview || match.overview || "",
     posterPath:details.poster_path || match.poster_path || null,
