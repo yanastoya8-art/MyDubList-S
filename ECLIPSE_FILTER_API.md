@@ -2,7 +2,7 @@
 
 This fork adds a Cloudflare Worker endpoint at `POST /api/eclipse/anime`.
 
-It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to-AniList crosswalk, queries Tenrai for MyAnimeList metadata and maps MAL IDs to AniList IDs using the MyDubList crosswalk, and applies Eclipse's catalogue filters before returning a 30-title page.
+It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to-AniList crosswalk, queries Tenrai for MyAnimeList metadata, resolves each candidate against TMDB, and applies the catalogue filters on the Worker before returning up to 30 TMDB-native results.
 
 ## Request example
 
@@ -46,11 +46,11 @@ The endpoint returns a Tenrai provider-page cursor. Tenrai pages are scanned in 
 - Format, status, date range, genre/tag inclusion/exclusion and sorting are supported.
 - Results are anime-only and returned in batches of 30.
 
-TMDB age certification and unofficial-production checks remain in Eclipse because they require TMDB's country-specific certification and production-company metadata. Eclipse must still apply its TMDB PG-13+ age gate, main-season runtime validation, and unofficial-production checks before displaying final results.
+TMDB is the only age-certification provider for this endpoint. Each candidate must resolve to a high-confidence TMDB title match and a known TMDB certification of at least 13+. The Worker rejects All Ages, PG/under-13, unmatched titles, missing certifications and unknown certifications. TV uses `/tv/{id}/content_ratings`; movies use `/movie/{id}/release_dates`. It prefers Bulgaria and other European certifications before international fallbacks. Certification lookups are cached in Worker memory for 30 days (unknown results for 15 minutes). The API returns TMDB-native IDs and `TMDBSearchResult`-compatible objects with the AniList/MAL identity seed required by AniMap. Age, dub, year, score, runtime, genres/themes, format and release-status filtering are performed server-side.
 
 ## Secrets
 
-No environment variables or API secrets are required by this endpoint. Tenrai's public catalogue API is queried without credentials and MyDubList datasets are read from this repository's static assets. Do not put private credentials in this repository or in the iOS app.
+Tenrai's public catalogue API is queried without credentials. The Cloudflare Worker requires the `TMDB_API_KEY` secret. The deploy workflow provisions it from the GitHub Actions repository secret of the same name; keep it out of source control and the iOS app. MyDubList datasets are read from this repository's static assets.
 
 ## Deployment
 
