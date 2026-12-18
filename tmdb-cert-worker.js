@@ -162,15 +162,16 @@ async function resolve(media, env) {
     cache.set(key,{value,expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
     return value;
   }
-  const details = await tmdb(movie ? "/movie/"+match.id : "/tv/"+match.id, {
-    append_to_response: movie ? "release_dates" : "content_ratings"
+  const effectiveMovie = mediaType === "movie";
+  const details = await tmdb(effectiveMovie ? "/movie/"+match.id : "/tv/"+match.id, {
+    append_to_response: effectiveMovie ? "release_dates" : "content_ratings"
   },env);
-  const groups = movie ? details.release_dates?.results || [] : details.content_ratings?.results || [];
+  const groups = effectiveMovie ? details.release_dates?.results || [] : details.content_ratings?.results || [];
   const rating = chooseRating(groups);
   const companies = (details.production_companies || []).map(x => x.name).filter(Boolean);
   const value = rating ? {
     idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
-    title:movie ? match.title : match.name,
+    title:effectiveMovie ? match.title : match.name,
     aniMapMappings,
     canonicalMappingSource: mapped ? "AniMap" : "TMDB title match",
     certification:rating.certification, region:rating.region, age:rating.age,
