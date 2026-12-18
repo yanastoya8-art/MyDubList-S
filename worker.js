@@ -7,6 +7,7 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 let dubIndexCache = null;
 const tenraiPageCache = new Map();
 const tmdbAnimeCache = new Map();
+const browseCursorCache = new Map();
 const TENRAI_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 const TMDB_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TMDB_UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -367,8 +368,18 @@ async function handleAnimeSearch(request, env) {
   try { filters = await request.json(); }
   catch { return json({ error: "Request body must be valid JSON." }, 400); }
 
-  const page = Math.max(1, Math.min(20000, Number(filters.providerPage) || 1));
-  let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1, Number(filters.providerOffset) || 0));
+  const logicalPage = Math.max(1, Math.min(20000, Number(filters.page) || 1));
+  const hasExplicitCursor = Number.isFinite(Number(filters.providerPage));
+  const cursorFilters = Object.fromEntries(Object.entries(filters)
+    .filter(([key]) => !["page", "providerPage", "providerOffset"].includes(key))
+    .sort(([a], [b]) => a.localeCompare(b)));
+  const cursorKey = JSON.stringify(cursorFilters);
+  const savedCursor = !hasExplicitCursor && logicalPage > 1
+    ? browseCursorCache.get(cursorKey + ":" + logicalPage) : null;
+  const page = Math.max(1, Math.min(20000,
+    hasExplicitCursor ? Number(filters.providerPage) : (savedCursor?.page || logicalPage)));
+  let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1,
+    hasExplicitCursor ? Number(filters.providerOffset) || 0 : (savedCursor?.offset || 0)));
   const sortName = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "TITLE_ROMAJI"]
     .includes(filters.sort) ? filters.sort : "POPULARITY_DESC";
   const sort = tenraiSort(sortName);
@@ -494,6 +505,11 @@ async function handleAnimeSearch(request, env) {
       }
     }
 
+    const hasMore = hasNextPage || offset > 0;
+    if (hasMore && !hasExplicitCursor) {
+      if (browseCursorCache.size > 500) browseCursorCache.clear();
+      browseCursorCache.set(cursorKey + ":" + (logicalPage + 1), { page: providerPage, offset, expiresAt: Date.now() + 10 * 60 * 1000 });
+    }
     return json({
       source: "MyDubList + Tenrai + TMDB certifications",
       attribution: "Dub qualification data © MyDubList - https://mydublist.com - (CC BY 4.0); metadata supplied by Tenrai (unofficial MyAnimeList catalogue API); age certifications supplied by TMDB.",
@@ -501,7 +517,7 @@ async function handleAnimeSearch(request, env) {
       pageSize: PAGE_SIZE,
       providerPage,
       providerOffset: offset,
-      hasMore: hasNextPage || offset > 0,
+      hasMore,
       pagesScanned,
       candidatesChecked,
       certificationRejected,
