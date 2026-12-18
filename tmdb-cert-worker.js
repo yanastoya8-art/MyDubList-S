@@ -1,9 +1,6 @@
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
 const cache = new Map();
-const aniMapCache = new Map();
-let aniMapGlobalIndex = null;
-let aniMapGlobalIndexPromise = null;
 
 function normalizeTitle(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -125,26 +122,16 @@ async function resolve(media, env) {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
+  // Browse-time certification uses TMDB title/year matching. AniMap remains
+  // Eclipse's detail/season resolver; the AniList ID in the identity seed
+  // returned by the parent Worker is what the app passes to AniMap.
+  const isMovieFormat = media.format === "MOVIE";
+  const mediaType = isMovieFormat ? "movie" : "tv";
+  const fallback = await searchTMDBTitle(media, env).catch(() => ({ match:null, best:0 }));
+  const match = fallback.match;
+  const best = fallback.best;
   const aniMapMappings = [];
 
-  const isMovieFormat = media.format === "MOVIE";
-  const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
-  const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
-  const mapped = isMovieFormat ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
-  const mediaType = isMovieFormat
-    ? (mappedMovie ? "movie" : mappedShow ? "tv" : "movie")
-    : (mappedShow ? "tv" : mappedMovie ? "movie" : "tv");
-  const mappedId = mediaType === "movie" ? mapped?.tmdbMovieId : mapped?.tmdbShowId;
-  let match = mappedId
-    ? { id:mappedId, title:media.title?.english || media.title?.romaji, name:media.title?.english || media.title?.romaji }
-    : null;
-  let best = mappedId ? 1 : 0;
-
-  if (!match) {
-    const fallback = await searchTMDBTitle(media,env).catch(() => ({match:null,best:0}));
-    match = fallback.match;
-    best = fallback.best;
-  }
   if (!match || best < .82) {
     const value = { idMal:media.idMal, matched:false, age:null, reason:"tmdb_title_unmatched", aniMapMappings };
     cache.set(key,{value,expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
@@ -162,7 +149,7 @@ async function resolve(media, env) {
     idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
     title:effectiveMovie ? match.title : match.name,
     aniMapMappings,
-    canonicalMappingSource:mapped ? "AniMap" : "TMDB title match",
+    canonicalMappingSource:"TMDB title match; AniMap resolves seasons in Eclipse",
     certification:rating.certification, region:rating.region, age:rating.age,
     overview:details.overview || match.overview || "",
     posterPath:details.poster_path || match.poster_path || null,
