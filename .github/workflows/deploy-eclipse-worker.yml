@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - eclipse-anime-filter-api
     paths:
       - "worker.js"
       - "wrangler.jsonc"
