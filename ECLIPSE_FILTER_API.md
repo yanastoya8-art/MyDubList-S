@@ -2,7 +2,7 @@
 
 This fork adds a Cloudflare Worker endpoint at `POST /api/eclipse/anime`.
 
-It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to-AniList crosswalk, queries AniList for anime metadata, and applies Eclipse's catalogue filters before returning a 30-title page.
+It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to-AniList crosswalk, queries Tenrai for MyAnimeList metadata and maps MAL IDs to AniList IDs using the MyDubList crosswalk, and applies Eclipse's catalogue filters before returning a 30-title page.
 
 ## Request example
 
@@ -32,11 +32,11 @@ It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to
 
 Genre and tag/theme inclusion share one combined OR group: a title qualifies when it matches at least one selected genre OR tag/theme. Genre and tag exclusions remain independent and reject a title matching any excluded value. `harem` and `isekai` accept `include`, `exclude`, or `any`.
 
-The endpoint returns an AniList provider-page cursor. Provider pages are not the same as filtered result pages: the app should continue from `providerPage` until it has enough filtered results.
+The endpoint returns a Tenrai provider-page cursor. Tenrai pages are scanned in order and each response is converted into the AniList-shaped object expected by Eclipse, retaining the AniList ID needed by AniMap. Provider pages are not the same as filtered result pages: the app should continue from `providerPage` until it has enough filtered results.
 
 ## Filters and boundaries
 
-- English OR Spanish MyDubList dub qualification is required.
+- English OR Spanish MyDubList dub qualification is required. The endpoint uses MAL IDs from the MyDubList dub datasets and the MAL-to-AniList crosswalk; missing crosswalk entries are omitted so AniMap receives a valid AniList ID.
 - Minimum release year is clamped to 1994.
 - Minimum score defaults to 60/100.
 - Minimum episode duration is 20 minutes when enabled.
@@ -50,7 +50,7 @@ TMDB age certification and unofficial-production checks remain in Eclipse becaus
 
 ## Secrets
 
-No environment variables or API secrets are required by this endpoint. AniList GraphQL is queried publicly and MyDubList datasets are read from this repository's static assets. Do not put private credentials in this repository or in the iOS app.
+No environment variables or API secrets are required by this endpoint. Tenrai's public catalogue API is queried without credentials and MyDubList datasets are read from this repository's static assets. Do not put private credentials in this repository or in the iOS app.
 
 ## Deployment
 
