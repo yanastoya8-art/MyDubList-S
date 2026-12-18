@@ -1,0 +1,55 @@
+name: Final Eclipse Anime Filter Validation
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/final-anime-validation.yml]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate every active API filter
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const en = new Set(JSON.parse(fs.readFileSync('dubs/confidence/low/dubbed_english.json')).dubbed.map(Number));
+          const es = new Set(JSON.parse(fs.readFileSync('dubs/confidence/low/dubbed_spanish.json')).dubbed.map(Number));
+          const request = {
+            minimumRuntime: true, minimumYear: 1995, minimumScore: 60,
+            hideHentai: true, hideYuri: true, hideYaoi: true, hideUnwantedCategories: true,
+            hideSpecialsAndOVAs: true, hideUnreleased: true, harem: 'exclude', isekai: 'exclude',
+            includeGenres: ['Fantasy', 'Sci-Fi', 'Supernatural'],
+            includeTags: ['Mythology', 'Vampire', 'Super Power'],
+            excludeGenres: ['Slice of Life'], excludeTags: ['Harem', 'Isekai'],
+            providerPage: 1, providerOffset: 0, sort: 'POPULARITY_DESC'
+          };
+          const norm = s => String(s).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLowerCase();
+          (async () => {
+            const start = performance.now();
+            const res = await fetch('https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime', {
+              method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(request)
+            });
+            const ms = performance.now() - start;
+            const data = await res.json();
+            if (!res.ok) throw new Error(JSON.stringify(data));
+            if (data.results?.length !== 30 || data.pageSize !== 30) throw new Error('Expected 30 results, got ' + data.results?.length);
+            const included = new Set([...request.includeGenres, ...request.includeTags].map(norm));
+            const excluded = new Set(['hentai','yuri','yaoi','harem','isekai','slice of life','documentary','talk show','podcast','news','musical','reality']);
+            for (const x of data.results) {
+              if (!x.id || !x.idMal) throw new Error('Missing crosswalk ID: ' + x.title?.romaji);
+              if (!en.has(Number(x.idMal)) && !es.has(Number(x.idMal))) throw new Error('Dub dataset mismatch: ' + x.title?.romaji);
+              if (Number(x.startDate?.year) < 1995) throw new Error('Year filter failed: ' + x.title?.romaji);
+              if (Number(x.averageScore) < 60) throw new Error('Score filter failed: ' + x.title?.romaji);
+              if (Number(x.duration) < 20) throw new Error('Runtime filter failed: ' + x.title?.romaji);
+              if (['OVA','SPECIAL','ONA','MUSIC'].includes(x.format)) throw new Error('Format exclusion failed: ' + x.title?.romaji);
+              if (x.status === 'NOT_YET_RELEASED') throw new Error('Unreleased title returned: ' + x.title?.romaji);
+              const g = new Set((x.genres || []).map(norm));
+              const t = new Set((x.tags || []).map(v => norm(v.name)));
+              if (![...included].some(v => g.has(v) || t.has(v))) throw new Error('Combined genre/theme OR failed: ' + x.title?.romaji);
+              for (const value of excluded) if (g.has(value) || t.has(value)) throw new Error('Exclusion failed ('+value+'): ' + x.title?.romaji);
+            }
+            console.log('PASS: HTTP '+res.status+'; '+data.results.length+'/30 titles; '+ms.toFixed(0)+' ms; all year, score, runtime, English-or-Spanish dub, AniList crosswalk, combined OR, special/unreleased, and unwanted-category assertions passed.');
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          NODE
