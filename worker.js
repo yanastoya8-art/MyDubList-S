@@ -269,10 +269,12 @@ async function fetchTenraiPage(page, filters, sort) {
 
 
 async function resolveTMDBBatch(candidates, env) {
-  const output = new Array(candidates.length);
+  if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
+  const chunks = [];
   for (let start = 0; start < candidates.length; start += 10) {
-    const chunk = candidates.slice(start, start + 10);
-    if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
+    chunks.push(candidates.slice(start, start + 10));
+  }
+  const batches = await Promise.all(chunks.map(async chunk => {
     const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -280,14 +282,10 @@ async function resolveTMDBBatch(candidates, env) {
     }));
     if (!response.ok) throw new Error("TMDB certification subworker HTTP " + response.status);
     const payload = await response.json();
-    const results = Array.isArray(payload.results) ? payload.results : [];
-    for (let index = 0; index < chunk.length; index++) {
-      output[start + index] = results[index] || { idMal: chunk[index].media.idMal, error: "TMDB certification result missing." };
-    }
-  }
-  return output;
+    return Array.isArray(payload.results) ? payload.results : [];
+  }));
+  return batches.flat();
 }
-
 function toTMDBSearchResult(media, verdict) {
   const isMovie = verdict.mediaType === "movie";
   const title = verdict.title || media.title?.english || media.title?.romaji || "";
