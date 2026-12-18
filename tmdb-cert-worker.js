@@ -108,7 +108,7 @@ async function resolve(media, env) {
       const adjusted = score - (year && candidateYear ? Math.min(.25,Math.abs(year-candidateYear)*.04) : 0);
       if (adjusted > best) { best=adjusted; match=candidate; }
     }
-    if (best >= .999) break;
+    if (best >= .90) break;
   }
   if (!match || best < .82) {
     const value = { idMal:media.idMal, matched:false, age:null, reason:"tmdb_title_unmatched" };
@@ -157,8 +157,8 @@ export default {
     if (url.pathname !== "/batch" || request.method !== "POST") return Response.json({error:"Not found"},{status:404});
     let body;
     try { body=await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
-    if (!Array.isArray(body.items) || body.items.length > 10) return Response.json({error:"Batch must contain 1-10 anime."},{status:400});
-    const results=await mapLimit(body.items,10,item=>resolve(item,env));
+    if (!Array.isArray(body.items) || body.items.length > 15) return Response.json({error:"Batch must contain 1-15 anime."},{status:400});
+    const results=await mapLimit(body.items,15,item=>resolve(item,env));
     return Response.json({results},{headers:{"cache-control":"no-store"}});
   }
 };
