@@ -276,8 +276,8 @@ async function fetchTenraiPage(page, filters, sort) {
 async function resolveTMDBBatch(candidates, env) {
   if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
   const chunks = [];
-  for (let start = 0; start < candidates.length; start += 10) {
-    chunks.push(candidates.slice(start, start + 10));
+  for (let start = 0; start < candidates.length; start += 15) {
+    chunks.push(candidates.slice(start, start + 15));
   }
   const batches = await Promise.all(chunks.map(async chunk => {
     const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
