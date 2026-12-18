@@ -203,6 +203,7 @@ function fromTenraiAnime(item, malToAniList) {
     tags,
     isAdult: adultRating || genres.some(name => /hentai|erotica/i.test(name)),
     popularity: Number(item.members || 0),
+    voteCount: Number(item.scored_by || item.members || 0),
     malRating: item.rating || null
   };
 }
