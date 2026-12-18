@@ -31,6 +31,24 @@ function json(data, status = 200) {
   });
 }
 
+function canonicalTaxonomyLabel(value) {
+  const raw = String(value || "").trim();
+  const key = raw.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  const aliases = {
+    "pernatral": "Supernatural",
+    "super natural": "Supernatural",
+    "sci fi": "Sci-Fi",
+    "science fiction": "Sci-Fi",
+    "sychological": "Psychological",
+    "spense": "Suspense",
+    "honen": "Shounen",
+    "superpowers": "Super Power",
+    "vampires": "Vampire",
+    "mythologies": "Mythology"
+  };
+  return aliases[key] || raw;
+}
+
 function normalizedSet(values) {
   return new Set((Array.isArray(values) ? values : [])
     .map(v => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -189,8 +207,8 @@ function fromTenraiAnime(item, malToAniList) {
   const tags = [
     ...(Array.isArray(item.themes) ? item.themes : []),
     ...(Array.isArray(item.demographics) ? item.demographics : [])
-  ].map(entry => ({ name: entry.name, rank: 100 }));
-  const genres = (Array.isArray(item.genres) ? item.genres : []).map(entry => entry.name);
+  ].map(entry => ({ name: canonicalTaxonomyLabel(entry.name), rank: 100 }));
+  const genres = (Array.isArray(item.genres) ? item.genres : []).map(entry => canonicalTaxonomyLabel(entry.name));
   const adultRating = /rx|hentai|erotica/i.test(String(item.rating || ""));
   return {
     id: aniListID,
