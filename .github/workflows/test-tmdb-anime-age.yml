@@ -13,6 +13,7 @@ jobs:
       - name: Test full anime filter request
         run: |
           node <<'NODE'
+          console.log("Benchmark profile: 30 unique results; year>=1995; score>=60; runtime>=20; TMDB>=13; English OR Spanish; selected genres/themes OR.");
           const request = {
             minimumRuntime: true,
             minimumYear: 1995,
