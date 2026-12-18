@@ -312,8 +312,8 @@ async function fetchTenraiPage(page, filters, sort) {
 async function resolveTMDBBatch(candidates, env) {
   if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
   const chunks = [];
-  for (let start = 0; start < candidates.length; start += 30) {
-    chunks.push(candidates.slice(start, start + 30));
+  for (let start = 0; start < candidates.length; start += 60) {
+    chunks.push(candidates.slice(start, start + 60));
   }
   const batches = await Promise.all(chunks.map(async chunk => {
     const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
@@ -415,7 +415,6 @@ async function handleAnimeSearch(request, env) {
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
-      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 120));
       const payload = await fetchTenraiPage(providerPage, filters, sort);
       const providerItems = Array.isArray(payload.data) ? payload.data : [];
       hasNextPage = Boolean(payload.pagination?.has_next_page);
