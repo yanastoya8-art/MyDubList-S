@@ -1,32 +1,12 @@
 const API_PATH = "/api/eclipse/anime";
 const PAGE_SIZE = 30;
-const PROVIDER_PAGE_SIZE = 50;
+const PROVIDER_PAGE_SIZE = 100;
 const MAX_PROVIDER_PAGES_PER_REQUEST = 6;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 let dubIndexCache = null;
 
-const QUERY = `
-query EclipseAnimeFilter($page: Int!, $perPage: Int!, $sort: [MediaSort]) {
-  Page(page: $page, perPage: $perPage) {
-    pageInfo { currentPage hasNextPage }
-    media(type: ANIME, sort: $sort) {
-      id
-      idMal
-      title { romaji english native }
-      format
-      status
-      averageScore
-      startDate { year month day }
-      episodes
-      duration
-      genres
-      tags { name rank }
-      isAdult
-      popularity
-    }
-  }
-}`;
+
 
 const DEFAULT_EXCLUDED_GENRES = new Set([
   "documentary", "talk show", "podcast", "news", "musical", "reality"
@@ -78,18 +58,20 @@ async function loadDubIndex(env) {
     ...(english.dubbed || []),
     ...(spanish.dubbed || [])
   ].map(Number));
-  const aniListIDs = new Set();
+  const malToAniList = new Map();
   for (const line of mappingsText.split("\n")) {
     if (!line) continue;
     try {
       const row = JSON.parse(line);
-      if (malIDs.has(Number(row.mal_id)) && Number.isInteger(Number(row.anilist_id))) {
-        aniListIDs.add(Number(row.anilist_id));
+      const malID = Number(row.mal_id);
+      const aniListID = Number(row.anilist_id);
+      if (malIDs.has(malID) && Number.isInteger(aniListID) && aniListID > 0) {
+        malToAniList.set(malID, aniListID);
       }
     } catch { /* Ignore malformed mapping rows, never fail the whole index. */ }
   }
 
-  const value = { malIDs, aniListIDs };
+  const value = { malIDs, malToAniList };
   dubIndexCache = { loadedAt: Date.now(), value };
   return value;
 }
@@ -161,15 +143,111 @@ function sortValue(media, sort) {
   }
 }
 
+function parseEpisodeDuration(value) {
+  if (typeof value !== "string") return null;
+  const hours = Number(value.match(/(\d+)\s*hr/i)?.[1] || 0);
+  const minutes = Number(value.match(/(\d+)\s*min/i)?.[1] || 0);
+  const seconds = Number(value.match(/(\d+)\s*sec/i)?.[1] || 0);
+  const total = hours * 60 + minutes + seconds / 60;
+  return total > 0 ? Math.round(total) : null;
+}
+
+function fromTenraiAnime(item, malToAniList) {
+  const malID = Number(item.mal_id);
+  const aniListID = malToAniList.get(malID);
+  if (!Number.isInteger(aniListID)) return null;
+
+  const type = String(item.type || "").toLowerCase();
+  const formatMap = {
+    tv: "TV", movie: "MOVIE", ova: "OVA", special: "SPECIAL",
+    ona: "ONA", music: "MUSIC", cm: "SPECIAL", pv: "SPECIAL",
+    tv_special: "SPECIAL"
+  };
+  const statusText = String(item.status || "").toLowerCase();
+  const status = statusText.includes("not yet") ? "NOT_YET_RELEASED" :
+    statusText.includes("currently") ? "RELEASING" : "FINISHED";
+  const year = item.aired?.prop?.from?.year || item.year || null;
+  const tags = [
+    ...(Array.isArray(item.themes) ? item.themes : []),
+    ...(Array.isArray(item.demographics) ? item.demographics : [])
+  ].map(entry => ({ name: entry.name, rank: 100 }));
+  const genres = (Array.isArray(item.genres) ? item.genres : []).map(entry => entry.name);
+  const adultRating = /rx|hentai|erotica/i.test(String(item.rating || ""));
+  return {
+    id: aniListID,
+    idMal: malID,
+    title: {
+      romaji: item.title || "",
+      english: item.title_english || null,
+      native: item.title_japanese || null
+    },
+    format: formatMap[type] || type.toUpperCase(),
+    status,
+    averageScore: Number.isFinite(Number(item.score)) ? Math.round(Number(item.score) * 10) : null,
+    startDate: { year },
+    episodes: item.episodes ?? null,
+    duration: parseEpisodeDuration(item.duration),
+    genres,
+    tags,
+    isAdult: adultRating || genres.some(name => /hentai|erotica/i.test(name)),
+    popularity: Number(item.members || 0),
+    malRating: item.rating || null
+  };
+}
+
+function tenraiSort(sort) {
+  switch (sort) {
+    case "SCORE_DESC": return ["score", "desc"];
+    case "START_DATE_DESC": return ["start_date", "desc"];
+    case "TITLE_ROMAJI": return ["title", "asc"];
+    default: return ["members", "desc"];
+  }
+}
+
+async function fetchTenraiPage(page, filters, sort) {
+  const url = new URL("https://api.tenrai.org/v1/anime");
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("limit", String(PROVIDER_PAGE_SIZE));
+  url.searchParams.set("order_by", sort[0]);
+  url.searchParams.set("sort", sort[1]);
+
+  const score = Number(filters.minimumScore);
+  if (Number.isFinite(score) && score > 0) {
+    url.searchParams.set("min_score", String(Math.max(1, score / 10)));
+  }
+  const minYear = Math.max(1994, Number(filters.minimumYear) || 1994);
+  url.searchParams.set("start_date", String(minYear));
+  if (filters.hideSpecialsAndOVAs !== false) {
+    url.searchParams.set("type_exclude", "ova,special,ona,music,cm,pv,tv_special");
+  }
+  if (filters.hideUnreleased !== false) {
+    url.searchParams.set("status_exclude", "upcoming");
+  }
+
+  const response = await fetch(url, {
+    headers: {
+      "accept": "application/json",
+      "user-agent": "Eclipse-MyDubList/1.0 (https://github.com/yanastoya8-art/MyDubList-S)"
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const body = (await response.text()).slice(0, 1000);
+    throw new Error("Tenrai request failed (" + response.status + "): " + (body || response.statusText));
+  }
+  return response.json();
+}
+
 async function handleAnimeSearch(request, env) {
   let filters;
   try { filters = await request.json(); }
   catch { return json({ error: "Request body must be valid JSON." }, 400); }
 
-  const page = Math.max(1, Math.min(10000, Number(filters.providerPage) || 1));
+  const page = Math.max(1, Math.min(20000, Number(filters.providerPage) || 1));
   let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1, Number(filters.providerOffset) || 0));
-  const sort = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "TITLE_ROMAJI"]
+  const sortName = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "TITLE_ROMAJI"]
     .includes(filters.sort) ? filters.sort : "POPULARITY_DESC";
+  const sort = tenraiSort(sortName);
 
   try {
     const dubIndex = await loadDubIndex(env);
@@ -180,44 +258,23 @@ async function handleAnimeSearch(request, env) {
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
-      const response = await fetch("https://graphql.anilist.co", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "accept": "application/json",
-          "user-agent": "Eclipse-MyDubList/1.0 (https://github.com/yanastoya8-art/MyDubList-S)"
-        },
-        signal: AbortSignal.timeout(12000),
-        body: JSON.stringify({
-          query: QUERY,
-          variables: { page: providerPage, perPage: PROVIDER_PAGE_SIZE, sort: [sort] }
-        })
-      });
-      if (!response.ok) {
-        const upstreamBody = (await response.text()).slice(0, 1200);
-        return json({
-          error: "AniList request failed.",
-          providerStatus: response.status,
-          providerMessage: upstreamBody || response.statusText
-        }, 502);
-      }
-      const payload = await response.json();
-      if (payload.errors?.length) return json({ error: "AniList query failed.", details: payload.errors }, 502);
-
-      const connection = payload.data?.Page;
-      if (!connection) return json({ error: "AniList returned an empty response." }, 502);
-      hasNextPage = Boolean(connection.pageInfo?.hasNextPage);
-      const providerItems = connection.media || [];
+      // Tenrai's public tier allows four requests per second per egress IP.
+      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 260));
+      const payload = await fetchTenraiPage(providerPage, filters, sort);
+      const providerItems = Array.isArray(payload.data) ? payload.data : [];
+      hasNextPage = Boolean(payload.pagination?.has_next_page);
       let nextOffset = 0;
-      for (let itemIndex = providerPage === page ? offset : 0; itemIndex < providerItems.length; itemIndex++) {
-        const media = providerItems[itemIndex];
-        const malID = Number(media.idMal);
-        const isDubbed = dubIndex.aniListIDs.has(Number(media.id)) ||
-          (Number.isInteger(malID) && dubIndex.malIDs.has(malID));
-        if (isDubbed && matchesFilters(media, filters)) accepted.push(media);
+
+      for (let itemIndex = providerPage === page ? offset : 0;
+           itemIndex < providerItems.length; itemIndex++) {
+        const media = fromTenraiAnime(providerItems[itemIndex], dubIndex.malToAniList);
         nextOffset = itemIndex + 1;
+        if (media && dubIndex.malIDs.has(Number(media.idMal)) && matchesFilters(media, filters)) {
+          accepted.push(media);
+        }
         if (accepted.length >= PAGE_SIZE) break;
       }
+
       pagesScanned += 1;
       if (accepted.length >= PAGE_SIZE) {
         if (nextOffset >= providerItems.length) {
@@ -233,26 +290,25 @@ async function handleAnimeSearch(request, env) {
     }
 
     return json({
-      source: "MyDubList + AniList",
-      attribution: "Dub data © MyDubList - https://mydublist.com - (CC BY 4.0); modified for Eclipse.",
+      source: "MyDubList + Tenrai (MAL metadata mapped to AniList IDs)",
+      attribution: "Dub qualification data © MyDubList - https://mydublist.com - (CC BY 4.0); metadata supplied by Tenrai (unofficial MyAnimeList catalogue API).",
       results: accepted.slice(0, PAGE_SIZE),
       pageSize: PAGE_SIZE,
-      providerPage: providerPage,
+      providerPage,
       providerOffset: offset,
       hasMore: hasNextPage || offset > 0,
       pagesScanned,
       totalIsApproximate: true,
       clientSideChecksRequired: [
-        "TMDB anime age certification (TMDB is authoritative; keep AniList adult fallback)",
+        "TMDB anime age certification (TMDB is authoritative)",
         "Unofficial/fan-made production metadata from TMDB production companies",
-        "Exact main-season episode runtime if AniList duration is missing or differs"
+        "Exact main-season episode runtime if provider duration is missing or differs"
       ]
     });
   } catch (error) {
-    return json({ error: "Anime filter service failed.", message: String(error?.message || error) }, 500);
+    return json({ error: "Anime filter service failed.", message: String(error?.message || error) }, 502);
   }
 }
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
