@@ -519,9 +519,6 @@ async function handleAnimeSearch(request, env) {
     }
 
     const hasMore = hasNextPage || offset > 0;
-    const aniMapMappedCount = accepted.filter(item => item.anime_canonical_mapping_source === "AniMap").length;
-    const seasonMappingRows = accepted.reduce((total, item) =>
-      total + (item.anime_season_mappings || []).length, 0);
     if (hasMore && !hasExplicitCursor) {
       if (browseCursorCache.size > 500) browseCursorCache.clear();
       browseCursorCache.set(cursorKey + ":" + (logicalPage + 1), { page: providerPage, offset, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -538,11 +535,9 @@ async function handleAnimeSearch(request, env) {
       candidatesChecked,
       certificationRejected,
       productionRejected,
+      deduplicationStrategy: "Canonical TMDB media_type + id; merges AniList season identities into one show result.",
       duplicateSeasonEntriesMerged: [...acceptedByCanonicalID.values()].reduce((total, item) =>
         total + Math.max(0, (item.anime_related_anilist_ids || []).length - 1), 0),
-      seasonMappingProvider: "AniMap",
-      aniMapMappedCount,
-      seasonMappingRows,
       ageRatingPolicy: "TMDB certification age >= " + Math.max(13, Number(filters.minimumAge) || 13) + "; All Ages, below-threshold, unmatched and unrated titles are excluded.",
       ageRatingProvider: "TMDB",
       elapsedMs: Date.now() - startedAt,
