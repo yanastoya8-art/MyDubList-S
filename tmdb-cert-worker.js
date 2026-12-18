@@ -144,7 +144,7 @@ async function resolveAniMap(media) {
 
 async function searchTMDBTitle(media, env) {
   const movie = media.format === "MOVIE";
-  const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
+  const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))].slice(0, 2);
   const year = Number(media.startDate?.year) || undefined;
   let match = null, best = 0;
   for (const title of titles) {
