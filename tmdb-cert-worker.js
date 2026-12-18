@@ -128,7 +128,7 @@ async function resolve(media, env) {
   const key = String(media.idMal);
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const aniMapMappings = await resolveAniMap(media);
+  const aniMapMappings = await resolveAniMap(media).catch(() => []);
   const movie = media.format === "MOVIE";
   const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
   const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
