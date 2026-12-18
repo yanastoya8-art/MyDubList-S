@@ -59,10 +59,9 @@ async function loadDubIndex(env) {
       })
   ]);
 
-  const malIDs = new Set([
-    ...(english.dubbed || []),
-    ...(spanish.dubbed || [])
-  ].map(Number));
+  const englishIDs = new Set((english.dubbed || []).map(Number));
+  const spanishIDs = new Set((spanish.dubbed || []).map(Number));
+  const malIDs = new Set([...englishIDs, ...spanishIDs]);
   const malToAniList = new Map();
   for (const line of mappingsText.split("\n")) {
     if (!line) continue;
@@ -76,7 +75,7 @@ async function loadDubIndex(env) {
     } catch { /* Ignore malformed mapping rows, never fail the whole index. */ }
   }
 
-  const value = { malIDs, malToAniList };
+  const value = { malIDs, englishIDs, spanishIDs, malToAniList };
   dubIndexCache = { loadedAt: Date.now(), value };
   return value;
 }
@@ -292,7 +291,7 @@ async function resolveTMDBBatch(candidates, env) {
   }));
   return batches.flat();
 }
-function toTMDBSearchResult(media, verdict) {
+function toTMDBSearchResult(media, verdict, dubLanguages) {
   const isMovie = verdict.mediaType === "movie";
   const title = verdict.title || media.title?.english || media.title?.romaji || "";
   const date = media.startDate?.year ? String(media.startDate.year).padStart(4, "0") + "-01-01" : null;
@@ -329,7 +328,13 @@ function toTMDBSearchResult(media, verdict) {
     tmdb_age_rating_verified: true,
     runtime_minutes: media.duration,
     production_companies: verdict.productionCompanies || [],
-    production_metadata_checked: true
+    production_metadata_checked: true,
+    dub_languages: dubLanguages,
+    anime_year: media.startDate?.year ?? null,
+    anime_score: media.averageScore ?? null,
+    anime_runtime_minutes: media.duration ?? null,
+    anime_format: media.format,
+    anime_status: media.status
   };
 }
 
@@ -395,7 +400,12 @@ async function handleAnimeSearch(request, env) {
             !(verdict.originCountry || []).some(country => allowedCountries.has(String(country).toLowerCase()))) {
           continue;
         }
-        accepted.push(toTMDBSearchResult(candidates[i].media, verdict));
+        const malID = Number(candidates[i].media.idMal);
+        const dubLanguages = [
+          ...(dubIndex.englishIDs.has(malID) ? ["English"] : []),
+          ...(dubIndex.spanishIDs.has(malID) ? ["Spanish"] : [])
+        ];
+        accepted.push(toTMDBSearchResult(candidates[i].media, verdict, dubLanguages));
         if (accepted.length >= PAGE_SIZE) {
           nextOffset = candidates[i].itemIndex + 1;
           break;
