@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eclipse Anime Filter Tester</title>
+<style>
+:root{color-scheme:dark;--bg:#101116;--panel:#191b23;--line:#303440;--muted:#a5a9b5;--accent:#8b7cff;--good:#55d69e;--bad:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#25213b 0,#101116 48%);color:#f4f4f8;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1100px;margin:auto;padding:28px 18px 60px}header{margin-bottom:22px}h1{font-size:clamp(27px,5vw,40px);margin:0 0 6px;letter-spacing:-.04em}p{color:var(--muted);margin:0}
+.panel{background:rgba(25,27,35,.94);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0;box-shadow:0 12px 35px #0003}
+h2{font-size:18px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}
+label{display:block;color:#d9dbe4;font-size:13px;margin-bottom:5px}input,select{width:100%;background:#101219;border:1px solid #3a3e4b;color:#fff;border-radius:10px;padding:11px;font:inherit;min-width:0}
+.checks{display:flex;flex-wrap:wrap;gap:12px 18px;margin-top:14px}.checks label{display:flex;align-items:center;gap:7px;margin:0;font-size:14px}.checks input{width:auto;accent-color:var(--accent)}
+.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px}button{border:0;border-radius:11px;padding:12px 19px;font-weight:700;font-size:14px;cursor:pointer;background:var(--accent);color:white}button.secondary{background:#303441}button:disabled{opacity:.55;cursor:wait}
+#status{color:var(--muted);font-size:13px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stat{background:#11131a;border:1px solid var(--line);border-radius:12px;padding:12px}.stat b{display:block;font-size:23px}.stat span{color:var(--muted);font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.card{background:#11131a;border:1px solid var(--line);border-radius:13px;padding:13px;min-width:0}.card h3{font-size:15px;margin:0 0 6px}.meta{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.pill{display:inline-block;border:1px solid #48445f;color:#c6beff;border-radius:20px;padding:2px 8px;font-size:11px;margin:7px 4px 0 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0d0f14;border:1px solid var(--line);border-radius:12px;padding:12px;color:#cbd0dc;font-size:12px;max-height:300px;overflow:auto}
+small{color:var(--muted)}a{color:#b9adff}
+@media(max-width:520px){main{padding:20px 12px 40px}.panel{padding:14px}}
+</style></head>
+<body><main>
+<header><h1>Eclipse Anime Filter Tester</h1><p>Live test console for the deployed MyDubList catalogue Worker. Requests use the real server-side filters and return up to 30 results.</p></header>
+<section class="panel">
+<h2>Catalogue filters</h2>
+<div class="grid">
+<div><label for="year">Minimum release year</label><input id="year" type="number" min="1994" max="2035" value="1994"></div>
+<div><label for="score">Minimum score (0–100)</label><input id="score" type="number" min="0" max="100" value="60"></div>
+<div><label for="runtime">Minimum episode runtime (minutes)</label><input id="runtime" type="number" min="0" max="300" value="20"></div>
+<div><label for="sort">Sort results</label><select id="sort"><option value="POPULARITY_DESC">Popularity</option><option value="SCORE_DESC">Highest score</option><option value="TRENDING_DESC">Trending</option><option value="START_DATE_DESC">Newest</option><option value="TITLE_ROMAJI">Title A–Z</option></select></div>
+<div><label for="harem">Harem</label><select id="harem"><option value="any">Any</option><option value="include">Include only</option><option value="exclude" selected>Exclude</option></select></div>
+<div><label for="isekai">Isekai</label><select id="isekai"><option value="any">Any</option><option value="include">Include only</option><option value="exclude">Exclude</option></select></div>
+<div><label for="genresIn">Include genres (comma-separated)</label><input id="genresIn" placeholder="Action, Adventure"></div>
+<div><label for="genresOut">Exclude genres (comma-separated)</label><input id="genresOut" placeholder="Ecchi, Romance"></div>
+<div><label for="tagsIn">Include themes/tags</label><input id="tagsIn" placeholder="Revenge, Survival"></div>
+<div><label for="tagsOut">Exclude themes/tags</label><input id="tagsOut" placeholder="Gore"></div>
+<div><label for="formats">Formats</label><select id="formats" multiple size="4"><option selected>TV</option><option>MOVIE</option><option>ONA</option><option>OVA</option><option>SPECIAL</option></select><small>Use Ctrl/⌘ to select multiple on desktop.</small></div>
+<div><label for="statuses">Statuses</label><select id="statuses" multiple size="3"><option selected>FINISHED</option><option selected>RELEASING</option><option>NOT_YET_RELEASED</option></select></div>
+</div>
+<div class="checks">
+<label><input id="age" type="checkbox" checked disabled> Require TMDB age certification 13+ (mandatory)</label>
+<label><input id="hideUnreleased" type="checkbox" checked> Hide unreleased</label>
+<label><input id="hideSpecials" type="checkbox" checked> Hide specials / OVAs / ONAs</label>
+<label><input id="hideAdult" type="checkbox" checked> Exclude hentai</label>
+<label><input id="hideYuri" type="checkbox" checked> Exclude yuri</label>
+<label><input id="hideYaoi" type="checkbox" checked> Exclude yaoi</label>
+<label><input id="hideCategories" type="checkbox" checked> Exclude documentary / talk / news / reality etc.</label>
+</div>
+<div class="actions"><button id="run">Run live filter test</button><button class="secondary" id="reset">Reset defaults</button><span id="status">Ready — no request sent yet.</span></div>
+</section>
+<section class="panel"><h2>Live results</h2><div class="stats">
+<div class="stat"><b id="count">—</b><span>Results returned</span></div><div class="stat"><b id="elapsed">—</b><span>End-to-end time</span></div><div class="stat"><b id="checked">—</b><span>Candidates checked</span></div><div class="stat"><b id="rejected">—</b><span>Age rejected</span></div><div class="stat"><b id="pages">—</b><span>Provider pages scanned</span></div>
+</div><div id="cards" class="cards" style="margin-top:15px"></div></section>
+<section class="panel"><h2>Raw API response</h2><small>Useful for checking certification, AniList/MAL identity mapping, pagination and server diagnostics.</small><pre id="raw">The response JSON will appear here after the first request.</pre></section>
+<footer><small>API: <code>POST /api/eclipse/anime</code> · Page size: 30 · Age gate: TMDB certification ≥13; unknown and unrated titles are rejected.</small></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const csv=id=>$(id).value.split(",").map(x=>x.trim()).filter(Boolean);
+const selected=id=>Array.from($(id).selectedOptions).map(x=>x.value);
+const defaults={year:1994,score:60,runtime:20,sort:"POPULARITY_DESC",harem:"exclude",isekai:"any",genresIn:"",genresOut:"",tagsIn:"",tagsOut:"",formats:["TV"],statuses:["FINISHED","RELEASING"],hideUnreleased:true,hideSpecials:true,hideAdult:true,hideYuri:true,hideYaoi:true,hideCategories:true};
+function payload(){return {providerPage:1,sort:$("sort").value,minimumYear:Math.max(1994,Number($("year").value)||1994),minimumScore:Number($("score").value),minimumRuntimeMinutes:Number($("runtime").value),minimumRuntime:Number($("runtime").value)>0,minimumAge:13,hideAllAges:true,hideBelowPG13:true,hideUnreleased:$("hideUnreleased").checked,hideHentai:$("hideAdult").checked,hideYuri:$("hideYuri").checked,hideYaoi:$("hideYaoi").checked,hideSpecialsAndOVAs:$("hideSpecials").checked,hideUnwantedCategories:$("hideCategories").checked,harem:$("harem").value,isekai:$("isekai").value,includeGenres:csv("genresIn"),excludeGenres:csv("genresOut"),includeTags:csv("tagsIn"),excludeTags:csv("tagsOut"),formats:selected("formats"),statuses:selected("statuses")};}
+function titleOf(x){return x.name||x.title||x.original_name||x.original_title||"Untitled anime"}
+function render(data,ms){const results=Array.isArray(data.results)?data.results:[];$("count").textContent=results.length;$("elapsed").textContent=(ms/1000).toFixed(2)+"s";$("checked").textContent=data.candidatesChecked??"—";$("rejected").textContent=data.certificationRejected??"—";$("pages").textContent=data.pagesScanned??"—";
+$("cards").innerHTML=results.map(x=>{const seed=x.anime_identity_seed||{};const year=(x.release_date||x.first_air_date||"").slice(0,4);const overview=x.overview||"";return '<article class="card"><h3>'+esc(titleOf(x))+'</h3><div class="meta">'+esc([x.media_type||"",year,seed.anilistId?"AniList "+seed.anilistId:"",seed.malId?"MAL "+seed.malId:""].filter(Boolean).join(" · "))+'</div><div class="meta" style="margin-top:7px">'+esc(overview.slice(0,180))+'</div><span class="pill">TMDB match</span><span class="pill">Age gate passed</span></article>'}).join("")||"<p>No results returned. Check the API response below for details.";
+$("raw").textContent=JSON.stringify(data,null,2);}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+$("run").addEventListener("click",async()=>{const btn=$("run");btn.disabled=true;$("status").textContent="Requesting the live catalogue…";$("cards").innerHTML="";const start=performance.now();try{const response=await fetch("/api/eclipse/anime",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify(payload())});const data=await response.json();const ms=performance.now()-start;render(data,ms);if(!response.ok)throw new Error(data.message||data.error||"HTTP "+response.status);$("status").textContent="Completed · HTTP "+response.status+" · "+(data.results||[]).length+" results";}catch(e){$("status").textContent="Request failed: "+e.message;$("raw").textContent=String(e.stack||e);$("cards").innerHTML='<p style="color:var(--bad)">Could not load results. See the raw response / error below.</p>';}finally{btn.disabled=false;}});
+$("reset").addEventListener("click",()=>{for(const [k,v] of Object.entries(defaults)){const el=$(k);if(!el)continue;if(el.type==="checkbox")el.checked=v;else if(el.multiple)Array.from(el.options).forEach(o=>o.selected=v.includes(o.value));else el.value=v;}});
+</script></body></html>
