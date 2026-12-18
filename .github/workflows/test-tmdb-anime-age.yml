@@ -1,9 +1,13 @@
 name: Test TMDB anime age filtering
 on:
-  workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/test-tmdb-anime-age.yml]
+    paths: [.github/workflows/test-tmdb-anime-age.yml, worker.js, tmdb-cert-worker.js]
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Deploy MyDubList Eclipse Worker"]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
 jobs:
