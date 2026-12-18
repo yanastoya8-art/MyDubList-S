@@ -192,16 +192,29 @@ async function handleAnimeSearch(request, env) {
       const connection = payload.data?.Page;
       if (!connection) return json({ error: "AniList returned an empty response." }, 502);
       hasNextPage = Boolean(connection.pageInfo?.hasNextPage);
-      for (const media of connection.media || []) {
+      const providerItems = connection.media || [];
+      let nextOffset = 0;
+      for (let itemIndex = providerPage === page ? offset : 0; itemIndex < providerItems.length; itemIndex++) {
+        const media = providerItems[itemIndex];
         const malID = Number(media.idMal);
-        if (!dubIndex.aniListIDs.has(Number(media.id)) &&
-            !(Number.isInteger(malID) && dubIndex.malIDs.has(malID))) continue;
-        if (!matchesFilters(media, filters)) continue;
-        accepted.push(media);
+        const isDubbed = dubIndex.aniListIDs.has(Number(media.id)) ||
+          (Number.isInteger(malID) && dubIndex.malIDs.has(malID));
+        if (isDubbed && matchesFilters(media, filters)) accepted.push(media);
+        nextOffset = itemIndex + 1;
         if (accepted.length >= PAGE_SIZE) break;
       }
-      providerPage += 1;
       pagesScanned += 1;
+      if (accepted.length >= PAGE_SIZE) {
+        if (nextOffset >= providerItems.length) {
+          providerPage += 1;
+          offset = 0;
+        } else {
+          offset = nextOffset;
+        }
+        break;
+      }
+      providerPage += 1;
+      offset = 0;
     }
 
     return json({
@@ -210,7 +223,8 @@ async function handleAnimeSearch(request, env) {
       results: accepted.slice(0, PAGE_SIZE),
       pageSize: PAGE_SIZE,
       providerPage: providerPage,
-      hasMore: hasNextPage,
+      providerOffset: offset,
+      hasMore: hasNextPage || offset > 0,
       pagesScanned,
       totalIsApproximate: true,
       clientSideChecksRequired: [
