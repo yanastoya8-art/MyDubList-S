@@ -14,7 +14,7 @@ const TMDB_UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
 
 
 const DEFAULT_EXCLUDED_GENRES = new Set([
-  "documentary", "talk show", "podcast", "news", "musical", "reality"
+  "documentary", "talk show", "podcast", "news", "musical", "music", "reality", "variety show"
 ]);
 const DEFAULT_EXCLUDED_TAGS = new Set(["hentai", "yuri", "yaoi"]);
 
@@ -34,7 +34,9 @@ function json(data, status = 200) {
 function normalizedSet(values) {
   return new Set((Array.isArray(values) ? values : [])
     .map(v => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      .trim().toLowerCase())
+      .trim().toLowerCase()
+      .replace(/\\bsuperpowers?\\b/g, "super power")
+      .replace(/\\bscience fiction\\b|\\bsci fi\\b/g, "sci-fi"))
     .filter(Boolean));
 }
 
