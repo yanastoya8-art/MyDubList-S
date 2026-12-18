@@ -358,6 +358,26 @@ function chooseTMDBCertification(groups) {
   return fallback ? { region: fallback[0], certification: fallback[1].value, age: fallback[1].age } : null;
 }
 
+function hasUnofficialProductionSignals(media, details) {
+  const companies = (details.production_companies || []).map(value => value.name).filter(Boolean);
+  if (!companies.length) return true; // no verified production record
+  const text = [
+    media.title?.english, media.title?.romaji,
+    details.overview, ...companies
+  ].join(" ").toLowerCase();
+  const blocked = [
+    "fan made", "fanmade", "fan film", "fan production", "fan project",
+    "unofficial", "independent web animation", "independent anime",
+    "youtube original", "youtube series", "youtuber", "creator made",
+    "content creator", "creator studio", "fan studio", "studio71",
+    "jellysmack", "rooster teeth", "dhar mann", "mrbeast", "smosh",
+    "the try guys", "watcher entertainment", "markiplier", "jacksepticeye",
+    "logan paul", "jake paul", "sidemen", "sssniperwolf", "dude perfect",
+    "mythical entertainment", "jubilee media"
+  ];
+  return blocked.some(term => text.includes(term));
+}
+
 async function resolveTMDBAnime(media, env) {
   const cacheKey = String(media.idMal);
   const cached = tmdbAnimeCache.get(cacheKey);
@@ -423,7 +443,8 @@ async function resolveTMDBAnime(media, env) {
         voteAverage: Number(details.vote_average ?? match.vote_average ?? 0),
         voteCount: Number(details.vote_count ?? match.vote_count ?? 0),
         popularity: Number(details.popularity ?? match.popularity ?? media.popularity ?? 0),
-        productionCompanies: (details.production_companies || []).map(value => value.name).filter(Boolean)
+        productionCompanies: (details.production_companies || []).map(value => value.name).filter(Boolean),
+        productionVerified: !hasUnofficialProductionSignals(media, details)
       }
     : { matched: true, tmdbId: match.id, mediaType, age: null, reason: "tmdb_certification_missing" };
   tmdbAnimeCache.set(cacheKey, {
@@ -539,7 +560,8 @@ async function handleAnimeSearch(request, env) {
         // Strict 13+ gate: a matched title, a known TMDB certification and
         // a minimum age of 13 are all mandatory. Unknowns fail closed.
         if (!verdict || verdict.error || !verdict.matched ||
-            !Number.isFinite(verdict.age) || verdict.age < 13) {
+            !Number.isFinite(verdict.age) || verdict.age < 13 ||
+            verdict.productionVerified !== true) {
           certificationRejected += 1;
           continue;
         }
@@ -576,6 +598,7 @@ async function handleAnimeSearch(request, env) {
       pagesScanned,
       candidatesChecked,
       certificationRejected,
+      productionRejected: candidatesChecked - accepted.length - certificationRejected,
       ageRatingPolicy: "TMDB certification age >= 13; All Ages, below-13, unmatched and unrated titles are excluded.",
       ageRatingProvider: "TMDB",
       elapsedMs: Date.now() - startedAt,
