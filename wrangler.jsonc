@@ -6,5 +6,11 @@
     "directory": "./",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
-  }
+  },
+  "services": [
+    {
+      "binding": "TMDB_CERT_SERVICE",
+      "service": "mydublist-tmdb-cert"
+    }
+  ]
 }
