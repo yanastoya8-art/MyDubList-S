@@ -405,7 +405,7 @@ async function handleAnimeSearch(request, env) {
     let productionRejected = 0;
     const rejectionStats = {};
     const rejectionSamples = [];
-    const maxCandidatesPerPage = 30;
+    const maxCandidatesPerPage = 60;
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
