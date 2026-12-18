@@ -32,7 +32,7 @@ It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to
 
 Genre and tag/theme inclusion share one combined OR group: a title qualifies when it matches at least one selected genre OR tag/theme. Genre and tag exclusions remain independent and reject a title matching any excluded value. `harem` and `isekai` accept `include`, `exclude`, or `any`.
 
-The endpoint returns TMDB-native search-result objects, with an `anime_identity_seed` containing the AniList and MAL IDs required by AniMap. AniMap's canonical TMDB show/movie ID and season mappings are preferred over title matching; all AniList season entries resolving to the same canonical TMDB identity are merged into one result while preserving their mapping rows. When AniMap is unavailable or has no mapping, a high-confidence TMDB title match is used as a fallback. `providerPage` and `providerOffset` are opaque provider cursors; the app stores and replays both on the next request rather than treating them as ordinary page numbers.
+The endpoint returns TMDB-native search-result objects, with an `anime_identity_seed` containing the AniList and MAL IDs. The Worker resolves candidates against TMDB using normalized title and release-year matching, then deduplicates by canonical TMDB media type and ID. If multiple AniList season entries map to the same TMDB show, they are merged into one catalogue card and their AniList IDs are retained in the response. Eclipse's existing AniMap mapping service remains responsible for detailed season/episode placement when a user opens a title; this keeps the expensive episode mapping work out of the browse request. `providerPage` and `providerOffset` are opaque provider cursors; the app stores and replays both on the next request rather than treating them as ordinary page numbers.
 
 ## Filters and boundaries
 
@@ -51,7 +51,7 @@ TMDB is the only age-certification provider for this endpoint. Each candidate mu
 
 ## Secrets
 
-Tenrai's public catalogue API is queried without credentials. The dedicated `mydublist-tmdb-cert` Cloudflare subworker requires the `TMDB_API_KEY` secret. The deploy workflow provisions it from the GitHub Actions repository secret of the same name using Wrangler's versioned secret command; keep it out of source control and the iOS app. The main catalogue Worker calls the subworker through a service binding. Candidate certification lookups are batched and processed concurrently; the Worker deduplicates results by canonical TMDB media type and ID, preserving AniMap season mappings while returning no more than 30 unique titles. MyDubList datasets are read from this repository's static assets.
+Tenrai's public catalogue API is queried without credentials. The dedicated `mydublist-tmdb-cert` Cloudflare subworker requires the `TMDB_API_KEY` secret. The deploy workflow provisions it from the GitHub Actions repository secret of the same name using Wrangler's versioned secret command; keep it out of source control and the iOS app. The main catalogue Worker calls the subworker through a service binding. Candidate certification lookups are batched and processed concurrently; the Worker deduplicates results by canonical TMDB media type and ID and returns no more than 30 unique titles. The app does not repeat catalogue eligibility filtering or identity enrichment after the Worker responds; AniMap remains in the existing detail/episode-mapping flow. MyDubList datasets are read from this repository's static assets.
 
 ## Deployment
 
