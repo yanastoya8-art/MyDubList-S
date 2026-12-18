@@ -24,7 +24,7 @@ function json(data, status = 200) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": "public, max-age=60, stale-while-revalidate=300",
+      "cache-control": "no-store",
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "POST, OPTIONS",
       "access-control-allow-headers": "content-type"
@@ -34,7 +34,7 @@ function json(data, status = 200) {
 
 function canonicalTaxonomyLabel(value) {
   const raw = String(value || "").trim();
-  const key = raw.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  const key = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const aliases = {
     "pernatral": "Supernatural",
     "super natural": "Supernatural",
@@ -167,10 +167,19 @@ function matchesFilters(media, filters) {
   if (filters.hideUnreleased !== false && filters.upcomingOnly !== true &&
       media.status === "NOT_YET_RELEASED") return false;
 
-  if (Array.isArray(filters.formats) && filters.formats.length &&
-      !filters.formats.includes(media.format)) return false;
-  if (Array.isArray(filters.statuses) && filters.statuses.length &&
-      !filters.statuses.includes(media.status)) return false;
+  // Explicit movie exclusion is independent of the formats picker so the
+  // app's "exclude anime movies" preference cannot be lost when formats are
+  // omitted or sent with stale values.
+  if ((filters.excludeMovies === true || filters.hideMovies === true ||
+       filters.includeMovies === false) && media.format === "MOVIE") return false;
+
+  const requestedFormats = normalizedSet(filters.formats)
+    .values();
+  const formatAliases = { tv: "TV", movie: "MOVIE", movies: "MOVIE", ova: "OVA", ona: "ONA", special: "SPECIAL" };
+  const formats = new Set([...requestedFormats].map(value => formatAliases[value] || value.toUpperCase()));
+  if (formats.size && !formats.has(media.format)) return false;
+  const requestedStatuses = normalizedSet(filters.statuses);
+  if (requestedStatuses.size && !requestedStatuses.has(media.status.toLowerCase())) return false;
 
   return true;
 }
@@ -386,8 +395,13 @@ async function handleAnimeSearch(request, env) {
 
   const logicalPage = Math.max(1, Math.min(20000, Number(filters.page) || 1));
   const hasExplicitCursor = Number.isFinite(Number(filters.providerPage));
+  // Build a deterministic cursor fingerprint from this request's complete
+  // effective filter set. Pagination fields are excluded; arrays are sorted
+  // so equivalent selections share a cursor, while changed preferences never
+  // inherit the previous selection's cursor.
   const cursorFilters = Object.fromEntries(Object.entries(filters)
     .filter(([key]) => !["page", "providerPage", "providerOffset"].includes(key))
+    .map(([key, value]) => [key, Array.isArray(value) ? [...value].map(String).sort() : value])
     .sort(([a], [b]) => a.localeCompare(b)));
   const cursorKey = JSON.stringify(cursorFilters);
   const cachedCursor = !hasExplicitCursor && logicalPage > 1
