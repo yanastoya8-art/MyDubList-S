@@ -10,6 +10,14 @@ The JSON datasets are licensed under **CC BY 4.0** (only requiring attribution) 
 
 ![MyDubList Search](https://raw.githubusercontent.com/Joelis57/MyDubList/main/images/mydublist.com.jpg)
 
+## Eclipse anime filter tester
+
+[**Open the Eclipse Anime Filter Tester**](https://mydublist-eclipse.yana-stoya8.workers.dev/index.html)
+
+Use this live tester to inspect the Eclipse anime catalogue filters and send test requests to the deployed server-side API. It displays returned anime, request duration, and the raw API response. The age-certification gate is mandatory: titles rated All Ages, below PG-13, or with unknown certification are rejected.
+
+The tester calls the deployed Cloudflare Worker and is intended for testing the Eclipse catalogue endpoint, not for general MyDubList browsing.
+
 ## Browser extension (works on MyAnimeList, AniList and aniSearch)
 
 ![MyDubList extension showcase](https://raw.githubusercontent.com/Joelis57/MyDubList/main/images/extension-showcase.gif)
