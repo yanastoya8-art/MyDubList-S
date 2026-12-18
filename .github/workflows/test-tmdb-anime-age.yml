@@ -1,0 +1,70 @@
+name: Test TMDB anime age filtering
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/test-tmdb-anime-age.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test full anime filter request
+        run: |
+          node <<'NODE'
+          const request = {
+            minimumRuntime: true,
+            minimumYear: 1995,
+            minimumScore: 60,
+            minimumAge: 13,
+            hideAllAges: true,
+            hideBelowPG13: true,
+            hideHentai: true,
+            hideYuri: true,
+            hideYaoi: true,
+            hideUnwantedCategories: true,
+            hideSpecialsAndOVAs: true,
+            hideUnreleased: true,
+            harem: "exclude",
+            isekai: "exclude",
+            includeGenres: ["Fantasy", "Sci-Fi", "Supernatural"],
+            includeTags: ["Mythology", "Vampire", "Super Power"],
+            excludeGenres: ["Slice of Life"],
+            excludeTags: ["Harem", "Isekai"],
+            providerPage: 1,
+            providerOffset: 0,
+            sort: "POPULARITY_DESC"
+          };
+          (async () => {
+            const started = performance.now();
+            const response = await fetch("https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(request)
+            });
+            const elapsed = performance.now() - started;
+            const data = await response.json();
+            console.log("HTTP", response.status, "elapsedMs", Math.round(elapsed));
+            console.log(JSON.stringify({
+              count: data.results?.length,
+              pageSize: data.pageSize,
+              candidatesChecked: data.candidatesChecked,
+              certificationRejected: data.certificationRejected,
+              pagesScanned: data.pagesScanned,
+              ageRatingProvider: data.ageRatingProvider,
+              ageRatingPolicy: data.ageRatingPolicy,
+              elapsedMsWorker: data.elapsedMs,
+              errors: data.message
+            }, null, 2));
+            if (!response.ok) throw new Error(JSON.stringify(data));
+            if (data.results?.length !== 30) throw new Error("Expected 30 results, got " + data.results?.length);
+            for (const item of data.results) {
+              if (item.tmdb_age_rating_verified !== true) throw new Error("TMDB certification not verified: " + JSON.stringify(item));
+              if (!item.age_rating || !item.age_rating_region) throw new Error("Missing TMDB certification metadata: " + item.name);
+              if (!Number.isFinite(item.age_rating_minimum_age) || item.age_rating_minimum_age < 13) throw new Error("Below PG-13/unknown returned: " + item.name + " " + item.age_rating);
+              if (!item.anime_identity_seed?.anilistId || !item.anime_identity_seed?.malId) throw new Error("Missing AniMap identity seed: " + item.name);
+            }
+            if (elapsed >= 5000) throw new Error("30 results took " + Math.round(elapsed) + "ms (target <5000ms)");
+            console.log("PASS: 30/30 results have verified TMDB 13+ ratings and AniMap IDs; end-to-end worker request under 5s.");
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
