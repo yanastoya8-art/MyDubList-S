@@ -55,7 +55,9 @@ jobs:
               ageRatingProvider: data.ageRatingProvider,
               ageRatingPolicy: data.ageRatingPolicy,
               elapsedMsWorker: data.elapsedMs,
-              errors: data.message
+              errors: data.message,
+              rejectionStats: data.rejectionStats,
+              rejectionSamples: data.rejectionSamples
             }, null, 2));
             if (!response.ok) throw new Error(JSON.stringify(data));
             if (data.results?.length !== 30) throw new Error("Expected 30 results, got " + data.results?.length);
