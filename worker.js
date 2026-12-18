@@ -102,9 +102,13 @@ function matchesFilters(media, filters) {
   const includeTags = normalizedSet(filters.includeTags);
   const excludeTags = normalizedSet(filters.excludeTags);
 
-  if (includeGenres.size && ![...includeGenres].some(x => genres.has(x))) return false;
+  // Genre and theme selections are one combined OR group. A title may
+  // qualify through either an AniList genre or an AniList tag/theme.
+  const includeValues = new Set([...includeGenres, ...includeTags]);
+  if (includeValues.size &&
+      ![...includeValues].some(value => genres.has(value) || tags.has(value))) return false;
+
   if ([...excludeGenres].some(x => genres.has(x))) return false;
-  if (includeTags.size && ![...includeTags].some(x => tags.has(x))) return false;
   if ([...excludeTags].some(x => tags.has(x))) return false;
 
   if (filters.harem === "include" && !tags.has("harem") && !genres.has("harem")) return false;
@@ -178,14 +182,24 @@ async function handleAnimeSearch(request, env) {
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
       const response = await fetch("https://graphql.anilist.co", {
         method: "POST",
-        headers: { "content-type": "application/json", "accept": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "accept": "application/json",
+          "user-agent": "Eclipse-MyDubList/1.0 (https://github.com/yanastoya8-art/MyDubList-S)"
+        },
+        signal: AbortSignal.timeout(12000),
         body: JSON.stringify({
           query: QUERY,
           variables: { page: providerPage, perPage: PROVIDER_PAGE_SIZE, sort: [sort] }
         })
       });
       if (!response.ok) {
-        return json({ error: "AniList request failed.", providerStatus: response.status }, 502);
+        const upstreamBody = (await response.text()).slice(0, 1200);
+        return json({
+          error: "AniList request failed.",
+          providerStatus: response.status,
+          providerMessage: upstreamBody || response.statusText
+        }, 502);
       }
       const payload = await response.json();
       if (payload.errors?.length) return json({ error: "AniList query failed.", details: payload.errors }, 502);
