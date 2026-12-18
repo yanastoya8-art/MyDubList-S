@@ -21,7 +21,7 @@ query EclipseAnimeFilter($page: Int!, $perPage: Int!, $sort: [MediaSort]) {
       episodes
       duration
       genres
-      tags { name rank isAdultSpoiler }
+      tags { name rank }
       isAdult
       popularity
     }
