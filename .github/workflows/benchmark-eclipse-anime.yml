@@ -1,0 +1,53 @@
+name: Benchmark Eclipse Anime API
+
+on:
+  push:
+    paths:
+      - ".github/workflows/benchmark-eclipse-anime.yml"
+  workflow_dispatch:
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Benchmark 50 matching anime
+        run: |
+          node <<'NODE'
+          const url = "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime";
+          const body = {
+            minimumRuntime: true,
+            minimumYear: 1995,
+            minimumScore: 60,
+            hideHentai: true,
+            hideYuri: true,
+            hideYaoi: true,
+            hideUnwantedCategories: true,
+            hideSpecialsAndOVAs: true,
+            hideUnreleased: true,
+            harem: "exclude",
+            isekai: "exclude",
+            includeGenres: ["Fantasy", "Sci-Fi", "Supernatural"],
+            includeTags: ["Mythology", "Vampire", "Super Power"],
+            excludeGenres: ["Slice of Life"],
+            excludeTags: ["Harem", "Isekai"],
+            providerPage: 1,
+            providerOffset: 0,
+            sort: "POPULARITY_DESC"
+          };
+          const start = performance.now();
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const elapsed = performance.now() - start;
+          const text = await response.text();
+          console.log("HTTP_STATUS=" + response.status);
+          console.log("ELAPSED_MS=" + Math.round(elapsed));
+          console.log("RESPONSE=" + text.slice(0, 12000));
+          if (!response.ok) process.exit(1);
+          const data = JSON.parse(text);
+          console.log("RESULT_COUNT=" + (data.results || []).length);
+          console.log("PAGES_SCANNED=" + data.pagesScanned);
+          if ((data.results || []).length < 1) process.exit(2);
+          NODE
