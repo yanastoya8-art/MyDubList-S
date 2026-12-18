@@ -124,25 +124,12 @@ async function resolveAniMap(media) {
   return mappings;
 }
 
-async function resolve(media, env) {
-  const key = String(media.idMal);
-  const cached = cache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const aniMapMappings = await resolveAniMap(media).catch(() => []);
+async function searchTMDBTitle(media, env) {
   const movie = media.format === "MOVIE";
-  const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
-  const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
-  const mapped = movie ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
-  const mediaType = mapped?.tmdbMovieId ? "movie" : "tv";
   const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
   const year = Number(media.startDate?.year) || undefined;
   let match = null, best = 0;
-  if (mapped?.tmdbMovieId || mapped?.tmdbShowId) {
-    const tmdbId = mapped.tmdbMovieId || mapped.tmdbShowId;
-    match = { id: tmdbId, title: media.title?.english || media.title?.romaji, name: media.title?.english || media.title?.romaji };
-    best = 1;
-  }
-  for (const title of (match ? [] : titles)) {
+  for (const title of titles) {
     const payload = await tmdb(movie ? "/search/movie" : "/search/tv", {
       query:title, include_adult:false, language:"en-US", page:1,
       ...(movie ? { year } : { first_air_date_year:year })
@@ -157,11 +144,37 @@ async function resolve(media, env) {
     }
     if (best >= .90) break;
   }
+  return { match, best };
+}
+
+async function resolve(media, env) {
+  const key = String(media.idMal);
+  const cached = cache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  // Fetch AniMap's canonical season/series mapping in parallel with a TMDB
+  // title candidate. This avoids serial AniMap -> TMDB search latency.
+  const [aniMapMappings, titleMatch] = await Promise.all([
+    resolveAniMap(media).catch(() => []),
+    searchTMDBTitle(media, env).catch(() => ({ match:null, best:0 }))
+  ]);
+  const isMovieFormat = media.format === "MOVIE";
+  const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
+  const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
+  const mapped = isMovieFormat ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
+  const mediaType = mapped?.tmdbMovieId ? "movie" : "tv";
+  const mappedId = mapped?.tmdbMovieId || mapped?.tmdbShowId;
+  const match = mappedId
+    ? { id:mappedId, title:media.title?.english || media.title?.romaji, name:media.title?.english || media.title?.romaji }
+    : titleMatch.match;
+  const best = mappedId ? 1 : titleMatch.best;
+
   if (!match || best < .82) {
-    const value = { idMal:media.idMal, matched:false, age:null, reason:"tmdb_title_unmatched" };
+    const value = { idMal:media.idMal, matched:false, age:null, reason:"tmdb_title_unmatched", aniMapMappings };
     cache.set(key,{value,expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
     return value;
   }
+
   const effectiveMovie = mediaType === "movie";
   const details = await tmdb(effectiveMovie ? "/movie/"+match.id : "/tv/"+match.id, {
     append_to_response: effectiveMovie ? "release_dates" : "content_ratings"
@@ -186,7 +199,10 @@ async function resolve(media, env) {
     popularity:Number(details.popularity ?? match.popularity ?? media.popularity ?? 0),
     productionCompanies:companies,
     productionVerified:!unofficial(media,details)
-  } : { idMal:media.idMal, matched:true, tmdbId:match.id, mediaType, age:null, reason:"tmdb_certification_missing" };
+  } : {
+    idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
+    age:null, reason:"tmdb_certification_missing", aniMapMappings
+  };
   cache.set(key,{value,expiresAt:Date.now()+(rating?CACHE_TTL_MS:UNKNOWN_CACHE_TTL_MS)});
   return value;
 }
