@@ -405,12 +405,26 @@ async function resolveTMDBAnime(media, env) {
   }
 
   const details = mediaType === "movie"
-    ? await tmdbRequest("/movie/" + match.id + "/release_dates", {}, env)
-    : await tmdbRequest("/tv/" + match.id + "/content_ratings", {}, env);
-  const certification = chooseTMDBCertification(details.results || []);
+    ? await tmdbRequest("/movie/" + match.id, { append_to_response: "release_dates" }, env)
+    : await tmdbRequest("/tv/" + match.id, { append_to_response: "content_ratings" }, env);
+  const certificationGroups = mediaType === "movie"
+    ? details.release_dates?.results || []
+    : details.content_ratings?.results || [];
+  const certification = chooseTMDBCertification(certificationGroups);
   const value = certification
     ? { matched: true, tmdbId: match.id, mediaType, title: mediaType === "movie" ? match.title : match.name,
-        certification: certification.certification, region: certification.region, age: certification.age }
+        certification: certification.certification, region: certification.region, age: certification.age,
+        overview: details.overview || match.overview || "",
+        posterPath: details.poster_path || match.poster_path || null,
+        backdropPath: details.backdrop_path || match.backdrop_path || null,
+        originalLanguage: details.original_language || match.original_language || "ja",
+        originCountry: details.origin_country || ["JP"],
+        genreIds: details.genres?.map(value => value.id) || match.genre_ids || [],
+        voteAverage: Number(details.vote_average ?? match.vote_average ?? 0),
+        voteCount: Number(details.vote_count ?? match.vote_count ?? 0),
+        popularity: Number(details.popularity ?? match.popularity ?? media.popularity ?? 0),
+        productionCompanies: (details.production_companies || []).map(value => value.name).filter(Boolean)
+      }
     : { matched: true, tmdbId: match.id, mediaType, age: null, reason: "tmdb_certification_missing" };
   tmdbAnimeCache.set(cacheKey, {
     value,
@@ -445,18 +459,18 @@ function toTMDBSearchResult(media, verdict) {
     name: isMovie ? undefined : title,
     original_name: isMovie ? undefined : (media.title?.romaji || title),
     original_title: isMovie ? (media.title?.romaji || title) : undefined,
-    overview: "",
-    poster_path: null,
-    backdrop_path: null,
+    overview: verdict.overview || "",
+    poster_path: verdict.posterPath || null,
+    backdrop_path: verdict.backdropPath || null,
     release_date: isMovie ? date : undefined,
     first_air_date: isMovie ? undefined : date,
-    vote_average: Number(media.averageScore || 0) / 10,
-    popularity: Number(media.popularity || 0),
+    vote_average: Number(verdict.voteAverage || 0),
+    popularity: Number(verdict.popularity || media.popularity || 0),
     adult: false,
-    genre_ids: [],
-    original_language: "ja",
-    origin_country: ["JP"],
-    vote_count: 0,
+    genre_ids: verdict.genreIds || [],
+    original_language: verdict.originalLanguage || "ja",
+    origin_country: verdict.originCountry || ["JP"],
+    vote_count: Number(verdict.voteCount || 0),
     is_anime_hint: true,
     anime_identity_seed: {
       anilistId: media.id,
@@ -469,7 +483,9 @@ function toTMDBSearchResult(media, verdict) {
     age_rating_region: verdict.region,
     age_rating_minimum_age: verdict.age,
     tmdb_age_rating_verified: true,
-    runtime_minutes: media.duration
+    runtime_minutes: media.duration,
+    production_companies: verdict.productionCompanies || [],
+    production_metadata_checked: true
   };
 }
 
