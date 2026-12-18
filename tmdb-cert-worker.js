@@ -1,6 +1,9 @@
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
 const cache = new Map();
+const aniMapCache = new Map();
+let aniMapGlobalIndex = null;
+let aniMapGlobalIndexPromise = null;
 
 function normalizeTitle(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -23,7 +26,7 @@ async function tmdb(path, params, env) {
   url.searchParams.set("api_key", env.TMDB_API_KEY);
   const response = await fetch(url, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(3500),
     cf: { cacheEverything: true, cacheTtl: 86400 }
   });
   if (!response.ok) throw new Error("TMDB " + path + " HTTP " + response.status);
@@ -53,10 +56,12 @@ function ageFor(certification, region) {
   if (v.startsWith("TV14")) return 14;
   if (v.startsWith("TVMA") || v.startsWith("R17")) return 17;
   if (v.startsWith("R18") || v.startsWith("NC17") || v.startsWith("RX")) return 18;
-  const m = v.match(/(?:^|PG|TV)(\d{1,2})(?:PLUS|A)?$/);
-  return m ? Math.min(21, Number(m[1])) : null;
+  const match = v.match(/(?:^|PG|TV)(\d{1,2})(?:PLUS|A)?$/);
+  return match ? Math.min(21, Number(match[1])) : null;
 }
 function chooseRating(groups) {
+  // Bulgaria is preferred; then other European classifications. Unknown
+  // codes are ignored and an entirely unrated title is rejected.
   const preferred = ["BG","GB","DE","FR","ES","IT","NL","SE","NO","DK","FI","PL","IE","PT","AT","BE","CH","CZ","GR","RO","HU","US","CA","AU","JP"];
   const byRegion = new Map();
   for (const group of groups || []) {
@@ -69,7 +74,7 @@ function chooseRating(groups) {
   }
   for (const region of preferred) if (byRegion.has(region)) {
     const item = byRegion.get(region);
-    return { region, certification: item.value, age: item.age };
+    return { region, certification:item.value, age:item.age };
   }
   const fallback = [...byRegion.entries()].sort((a,b) => b[1].age-a[1].age || a[0].localeCompare(b[0]))[0];
   return fallback ? { region:fallback[0], certification:fallback[1].value, age:fallback[1].age } : null;
@@ -87,28 +92,97 @@ function unofficial(media, details) {
     "jake paul","sidemen","sssniperwolf","dude perfect","mythical entertainment","jubilee media"
   ].some(term => text.includes(term));
 }
+async function loadAniMapGlobalIndex() {
+  if (aniMapGlobalIndex) return aniMapGlobalIndex;
+  if (aniMapGlobalIndexPromise) return aniMapGlobalIndexPromise;
+  aniMapGlobalIndexPromise = (async () => {
+    const response = await fetch("https://animap.s0n1c.ca/mappings/all", {
+      headers: { accept:"application/json", "user-agent":"Eclipse-MyDubList/1.0" },
+      signal: AbortSignal.timeout(2500),
+      cf: { cacheEverything:true, cacheTtl:86400 }
+    });
+    if (!response.ok) throw new Error("AniMap global index HTTP " + response.status);
+    const rows = await response.json();
+    if (!Array.isArray(rows) || rows.length > 100000) throw new Error("AniMap global index shape/size invalid.");
+    const index = new Map();
+    for (const row of rows) {
+      const id = Number(row.anilist_id || row.anilistId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const mapping = {
+        anilistId:id,
+        malId:Number(row.mal_id || row.malId) || null,
+        tmdbShowId:Number(row.tmdb_show_id || row.tmdbShowId) || null,
+        tmdbMovieId:Number(row.tmdb_movie_id || row.tmdbMovieId) || null,
+        tmdbSeason:Number.isInteger(Number(row.tmdb_season ?? row.tmdbSeason)) ? Number(row.tmdb_season ?? row.tmdbSeason) : null,
+        tvdbId:Number(row.tvdb_id || row.tvdbId) || null,
+        tvdbSeason:Number.isInteger(Number(row.tvdb_season ?? row.tvdbSeason)) ? Number(row.tvdb_season ?? row.tvdbSeason) : null,
+        tvdbEpisodeOffset:Number.isInteger(Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset)) ? Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset) : null,
+        mediaType:row.media_type || row.mediaType || null
+      };
+      if (!index.has(id)) index.set(id, []);
+      index.get(id).push(mapping);
+    }
+    aniMapGlobalIndex = index;
+    return index;
+  })().finally(() => { aniMapGlobalIndexPromise = null; });
+  return aniMapGlobalIndexPromise;
+}
+async function resolveAniMap(media) {
+  const id = Number(media.id);
+  if (!Number.isInteger(id) || id <= 0) return [];
+  const cached = aniMapCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const index = await loadAniMapGlobalIndex();
+  const mappings = index.get(id) || [];
+  aniMapCache.set(id,{value:mappings,expiresAt:Date.now()+CACHE_TTL_MS});
+  return mappings;
+}
+async function searchTMDBTitle(media, env) {
+  const movie = media.format === "MOVIE";
+  const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
+  const year = Number(media.startDate?.year) || undefined;
+  let match = null, best = 0;
+  for (const title of titles) {
+    const payload = await tmdb(movie ? "/search/movie" : "/search/tv", {
+      query:title, include_adult:false, language:"en-US", page:1,
+      ...(movie ? { year } : { first_air_date_year:year })
+    }, env);
+    for (const candidate of payload.results || []) {
+      const names = movie ? [candidate.title,candidate.original_title] : [candidate.name,candidate.original_name];
+      const score = Math.max(...names.map(name => similarity(title,name)),0);
+      const date = movie ? candidate.release_date : candidate.first_air_date;
+      const candidateYear = Number(String(date || "").slice(0,4)) || null;
+      const adjusted = score - (year && candidateYear ? Math.min(.25,Math.abs(year-candidateYear)*.04) : 0);
+      if (adjusted > best) { best=adjusted; match=candidate; }
+    }
+    if (best >= .90) break;
+  }
+  return { match, best };
+}
 async function resolve(media, env) {
   const key = String(media.idMal);
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  // Fetch AniMap's canonical season/series mapping in parallel with a TMDB
-  // title candidate. This avoids serial AniMap -> TMDB search latency.
-  const [aniMapMappings, titleMatch] = await Promise.all([
-    resolveAniMap(media).catch(() => []),
-    searchTMDBTitle(media, env).catch(() => ({ match:null, best:0 }))
-  ]);
+  let aniMapMappings = [];
+  try { aniMapMappings = await resolveAniMap(media); } catch { /* title fallback below */ }
+
   const isMovieFormat = media.format === "MOVIE";
   const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
   const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
   const mapped = isMovieFormat ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
   const mediaType = mapped?.tmdbMovieId ? "movie" : "tv";
   const mappedId = mapped?.tmdbMovieId || mapped?.tmdbShowId;
-  const match = mappedId
+  let match = mappedId
     ? { id:mappedId, title:media.title?.english || media.title?.romaji, name:media.title?.english || media.title?.romaji }
-    : titleMatch.match;
-  const best = mappedId ? 1 : titleMatch.best;
+    : null;
+  let best = mappedId ? 1 : 0;
 
+  if (!match) {
+    const fallback = await searchTMDBTitle(media,env).catch(() => ({match:null,best:0}));
+    match = fallback.match;
+    best = fallback.best;
+  }
   if (!match || best < .82) {
     const value = { idMal:media.idMal, matched:false, age:null, reason:"tmdb_title_unmatched", aniMapMappings };
     cache.set(key,{value,expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
@@ -125,8 +199,8 @@ async function resolve(media, env) {
   const value = rating ? {
     idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
     title:effectiveMovie ? match.title : match.name,
-    aniMapMappings: [],
-    canonicalMappingSource: "TMDB title match",
+    aniMapMappings,
+    canonicalMappingSource:mapped ? "AniMap" : "TMDB title match",
     certification:rating.certification, region:rating.region, age:rating.age,
     overview:details.overview || match.overview || "",
     posterPath:details.poster_path || match.poster_path || null,
@@ -147,9 +221,15 @@ async function resolve(media, env) {
   return value;
 }
 async function mapLimit(items, limit, callback) {
-  const out=new Array(items.length); let cursor=0;
+  const out = new Array(items.length);
+  let cursor = 0;
   await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
-    while(true){const i=cursor++;if(i>=items.length)return;try{out[i]=await callback(items[i]);}catch(e){out[i]={idMal:items[i].idMal,error:String(e?.message||e)};}}
+    while(true) {
+      const i = cursor++;
+      if(i >= items.length) return;
+      try { out[i] = await callback(items[i]); }
+      catch(e) { out[i] = {idMal:items[i].idMal,error:String(e?.message||e)}; }
+    }
   }));
   return out;
 }
@@ -162,9 +242,9 @@ export default {
     }});
     if (url.pathname !== "/batch" || request.method !== "POST") return Response.json({error:"Not found"},{status:404});
     let body;
-    try { body=await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
-    if (!Array.isArray(body.items) || body.items.length > 10) return Response.json({error:"Batch must contain 1-10 anime."},{status:400});
-    const results=await mapLimit(body.items,10,item=>resolve(item,env));
+    try { body = await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
+    if (!Array.isArray(body.items) || body.items.length > 15) return Response.json({error:"Batch must contain 1-15 anime."},{status:400});
+    const results = await mapLimit(body.items,15,item=>resolve(item,env));
     return Response.json({results},{headers:{"cache-control":"no-store"}});
   }
 };
