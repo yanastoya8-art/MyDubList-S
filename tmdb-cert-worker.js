@@ -1,7 +1,6 @@
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const UNKNOWN_CACHE_TTL_MS = 15 * 60 * 1000;
 const cache = new Map();
-const aniMapCache = new Map();
 
 function normalizeTitle(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -88,65 +87,6 @@ function unofficial(media, details) {
     "jake paul","sidemen","sssniperwolf","dude perfect","mythical entertainment","jubilee media"
   ].some(term => text.includes(term));
 }
-async function resolveAniMap(media) {
-  const id = Number(media.id);
-  if (!Number.isInteger(id) || id <= 0) return [];
-  const cached = aniMapCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const url = "https://animap.s0n1c.ca/mappings/" + id + "?mapping_key=anilist";
-  const response = await fetch(url, {
-    headers: { accept: "application/json", "user-agent": "Eclipse-MyDubList/1.0" },
-    signal: AbortSignal.timeout(2500),
-    cf: { cacheEverything: true, cacheTtl: 86400 }
-  });
-  if (response.status === 404) {
-    aniMapCache.set(id,{value:[],expiresAt:Date.now()+UNKNOWN_CACHE_TTL_MS});
-    return [];
-  }
-  if (!response.ok) throw new Error("AniMap mapping lookup HTTP " + response.status);
-  const payload = await response.json();
-  const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.mappings) ? payload.mappings : []);
-  const mappings = rows.filter(row => row && (
-    Number(row.anilist_id || row.anilistId) === id ||
-    row.anilist_id == null && row.anilistId == null
-  )).map(row => ({
-    anilistId: Number(row.anilist_id || row.anilistId || id),
-    malId: Number(row.mal_id || row.malId || media.idMal) || null,
-    tmdbShowId: Number(row.tmdb_show_id || row.tmdbShowId) || null,
-    tmdbMovieId: Number(row.tmdb_movie_id || row.tmdbMovieId) || null,
-    tmdbSeason: Number.isInteger(Number(row.tmdb_season ?? row.tmdbSeason)) ? Number(row.tmdb_season ?? row.tmdbSeason) : null,
-    tvdbId: Number(row.tvdb_id || row.tvdbId) || null,
-    tvdbSeason: Number.isInteger(Number(row.tvdb_season ?? row.tvdbSeason)) ? Number(row.tvdb_season ?? row.tvdbSeason) : null,
-    tvdbEpisodeOffset: Number.isInteger(Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset)) ? Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset) : null,
-    mediaType: row.media_type || row.mediaType || null
-  }));
-  aniMapCache.set(id,{value:mappings,expiresAt:Date.now()+CACHE_TTL_MS});
-  return mappings;
-}
-
-async function searchTMDBTitle(media, env) {
-  const movie = media.format === "MOVIE";
-  const titles = [...new Set([media.title?.english, media.title?.romaji, media.title?.native].filter(Boolean))];
-  const year = Number(media.startDate?.year) || undefined;
-  let match = null, best = 0;
-  for (const title of titles) {
-    const payload = await tmdb(movie ? "/search/movie" : "/search/tv", {
-      query:title, include_adult:false, language:"en-US", page:1,
-      ...(movie ? { year } : { first_air_date_year:year })
-    }, env);
-    for (const candidate of payload.results || []) {
-      const names = movie ? [candidate.title,candidate.original_title] : [candidate.name,candidate.original_name];
-      const score = Math.max(...names.map(name => similarity(title,name)),0);
-      const date = movie ? candidate.release_date : candidate.first_air_date;
-      const candidateYear = Number(String(date || "").slice(0,4)) || null;
-      const adjusted = score - (year && candidateYear ? Math.min(.25,Math.abs(year-candidateYear)*.04) : 0);
-      if (adjusted > best) { best=adjusted; match=candidate; }
-    }
-    if (best >= .90) break;
-  }
-  return { match, best };
-}
-
 async function resolve(media, env) {
   const key = String(media.idMal);
   const cached = cache.get(key);
@@ -185,8 +125,8 @@ async function resolve(media, env) {
   const value = rating ? {
     idMal:media.idMal, matched:true, tmdbId:match.id, mediaType,
     title:effectiveMovie ? match.title : match.name,
-    aniMapMappings,
-    canonicalMappingSource: mapped ? "AniMap" : "TMDB title match",
+    aniMapMappings: [],
+    canonicalMappingSource: "TMDB title match",
     certification:rating.certification, region:rating.region, age:rating.age,
     overview:details.overview || match.overview || "",
     posterPath:details.poster_path || match.poster_path || null,
@@ -223,8 +163,8 @@ export default {
     if (url.pathname !== "/batch" || request.method !== "POST") return Response.json({error:"Not found"},{status:404});
     let body;
     try { body=await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
-    if (!Array.isArray(body.items) || body.items.length > 15) return Response.json({error:"Batch must contain 1-15 anime."},{status:400});
-    const results=await mapLimit(body.items,15,item=>resolve(item,env));
+    if (!Array.isArray(body.items) || body.items.length > 10) return Response.json({error:"Batch must contain 1-10 anime."},{status:400});
+    const results=await mapLimit(body.items,10,item=>resolve(item,env));
     return Response.json({results},{headers:{"cache-control":"no-store"}});
   }
 };
