@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/test-tmdb-anime-age.yml]
+    paths: [.github/workflows/test-tmdb-anime-age.yml, test-tmdb-anime-trigger.txt]
 permissions:
   contents: read
 jobs:
@@ -64,6 +64,18 @@ jobs:
               if (!item.age_rating || !item.age_rating_region) throw new Error("Missing TMDB certification metadata: " + item.name);
               if (!Number.isFinite(item.age_rating_minimum_age) || item.age_rating_minimum_age < 13) throw new Error("Below PG-13/unknown returned: " + item.name + " " + item.age_rating);
               if (!item.anime_identity_seed?.anilistId || !item.anime_identity_seed?.malId) throw new Error("Missing AniMap identity seed: " + item.name);
+              if (item.anime_year < 1995 || item.anime_score < 60 || item.anime_runtime_minutes < 20) throw new Error("Year/score/runtime filter failed: " + item.name);
+              if (!Array.isArray(item.dub_languages) || item.dub_languages.length === 0) throw new Error("Missing English-or-Spanish dub evidence: " + item.name);
+              if (["OVA","SPECIAL","ONA","MUSIC"].includes(item.anime_format)) throw new Error("Special/OVA exclusion failed: " + item.name);
+              if (item.anime_status === "NOT_YET_RELEASED") throw new Error("Unreleased anime returned: " + item.name);
+              if (item.production_metadata_checked !== true || !item.production_companies?.length) throw new Error("Official production not verified: " + item.name);
+              const norm = value => String(value).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();
+              const genres = (item.anime_identity_seed.animeGenres || []).map(norm);
+              const tags = (item.anime_identity_seed.animeTags || []).map(norm);
+              const included = ["fantasy","sci-fi","supernatural","mythology","vampire","super power"];
+              if (!included.some(value => genres.includes(value) || tags.includes(value))) throw new Error("Combined genre/theme OR failed: " + item.name);
+              const excluded = ["hentai","yuri","yaoi","harem","isekai","slice of life"];
+              if (excluded.some(value => genres.includes(value) || tags.includes(value))) throw new Error("Excluded category returned: " + item.name);
             }
             if (elapsed >= 5000) throw new Error("30 results took " + Math.round(elapsed) + "ms (target <5000ms)");
             console.log("PASS: 30/30 results have verified TMDB 13+ ratings and AniMap IDs; end-to-end worker request under 5s.");
