@@ -35,8 +35,8 @@ function normalizedSet(values) {
   return new Set((Array.isArray(values) ? values : [])
     .map(v => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .trim().toLowerCase()
-      .replace(/\\bsuperpowers?\\b/g, "super power")
-      .replace(/\\bscience fiction\\b|\\bsci fi\\b/g, "sci-fi"))
+      .replace(/\bsuperpowers?\b/g, "super power")
+      .replace(/\bscience fiction\b|\bsci fi\b/g, "sci-fi"))
     .filter(Boolean));
 }
 
