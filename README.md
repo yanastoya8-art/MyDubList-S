@@ -18,12 +18,7 @@ Use this live tester to inspect the Eclipse anime catalogue filters and send tes
 
 The tester calls the deployed Cloudflare Worker and is intended for testing the Eclipse catalogue endpoint, not for general MyDubList browsing.
 
-## Browser extension (works on MyAnimeList, AniList and aniSearch)
 
-![MyDubList extension showcase](https://raw.githubusercontent.com/Joelis57/MyDubList/main/images/extension-showcase.gif)
-
-[![Install for Chrome](https://img.shields.io/badge/Install-Chrome%20Web%20Store-4285F4?logo=google-chrome&logoColor=white)](https://chrome.google.com/webstore/detail/mydublist/hdpppphfhlhmehghmndopednfpbimkco)
-[![Install for Firefox](https://img.shields.io/badge/Install-Firefox%20Add--ons-FF7139?logo=firefox-browser&logoColor=white)](https://addons.mozilla.org/en-US/firefox/addon/mydublist)
 
 ## Sources
 
