@@ -96,31 +96,42 @@ async function loadAniMapGlobalIndex() {
   if (aniMapGlobalIndex) return aniMapGlobalIndex;
   if (aniMapGlobalIndexPromise) return aniMapGlobalIndexPromise;
   aniMapGlobalIndexPromise = (async () => {
-    const response = await fetch("https://animap.s0n1c.ca/mappings/all", {
+    const response = await fetch("https://animap.id/api/map/anilist", {
       headers: { accept:"application/json", "user-agent":"Eclipse-MyDubList/1.0" },
       signal: AbortSignal.timeout(1500),
       cf: { cacheEverything:true, cacheTtl:86400 }
     });
     if (!response.ok) throw new Error("AniMap global index HTTP " + response.status);
-    const rows = await response.json();
-    if (!Array.isArray(rows) || rows.length > 100000) throw new Error("AniMap global index shape/size invalid.");
+    const payload = await response.json();
+    const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.data) ? payload.data : []);
+    if (!rows.length || rows.length > 100000) throw new Error("AniMap global index shape/size invalid.");
     const index = new Map();
     for (const row of rows) {
-      const id = Number(row.anilist_id || row.anilistId);
-      if (!Number.isInteger(id) || id <= 0) continue;
-      const mapping = {
-        anilistId:id,
-        malId:Number(row.mal_id || row.malId) || null,
-        tmdbShowId:Number(row.tmdb_show_id || row.tmdbShowId) || null,
-        tmdbMovieId:Number(row.tmdb_movie_id || row.tmdbMovieId) || null,
-        tmdbSeason:Number.isInteger(Number(row.tmdb_season ?? row.tmdbSeason)) ? Number(row.tmdb_season ?? row.tmdbSeason) : null,
-        tvdbId:Number(row.tvdb_id || row.tvdbId) || null,
-        tvdbSeason:Number.isInteger(Number(row.tvdb_season ?? row.tvdbSeason)) ? Number(row.tvdb_season ?? row.tvdbSeason) : null,
-        tvdbEpisodeOffset:Number.isInteger(Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset)) ? Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset) : null,
-        mediaType:row.media_type || row.mediaType || null
-      };
-      if (!index.has(id)) index.set(id, []);
-      index.get(id).push(mapping);
+      const rawAniListIDs = Array.isArray(row.anilist_id) ? row.anilist_id : [row.anilist_id || row.anilistId];
+      const rawMALIDs = Array.isArray(row.mal_id) ? row.mal_id : [row.mal_id || row.malId];
+      const tmdbRefs = Array.isArray(row.tmdb_id) ? row.tmdb_id : [];
+      const tvdbIDs = Array.isArray(row.tvdb_id) ? row.tvdb_id : [];
+      for (const rawID of rawAniListIDs) {
+        const id = Number(rawID);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        const mappings = tmdbRefs.map(ref => {
+          const tmdbID = Number(ref.id || ref.tmdb_id || ref.tmdbId);
+          const type = String(ref.type || ref.media_type || "").toLowerCase();
+          if (!Number.isInteger(tmdbID) || tmdbID <= 0) return null;
+          return {
+            anilistId:id,
+            malId:Number(rawMALIDs[0]) || null,
+            tmdbShowId:type === "tv" ? tmdbID : null,
+            tmdbMovieId:type === "movie" ? tmdbID : null,
+            tmdbSeason:null,
+            tvdbId:Number(tvdbIDs[0]) || null,
+            tvdbSeason:null,
+            tvdbEpisodeOffset:null,
+            mediaType:type || null
+          };
+        }).filter(Boolean);
+        if (mappings.length) index.set(id, mappings);
+      }
     }
     aniMapGlobalIndex = index;
     return index;
@@ -171,8 +182,10 @@ async function resolve(media, env) {
   const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
   const mappedShow = aniMapMappings.find(row => row.tmdbShowId);
   const mapped = isMovieFormat ? (mappedMovie || mappedShow) : (mappedShow || mappedMovie);
-  const mediaType = mapped?.tmdbMovieId ? "movie" : "tv";
-  const mappedId = mapped?.tmdbMovieId || mapped?.tmdbShowId;
+  const mediaType = isMovieFormat
+    ? (mappedMovie ? "movie" : mappedShow ? "tv" : "movie")
+    : (mappedShow ? "tv" : mappedMovie ? "movie" : "tv");
+  const mappedId = mediaType === "movie" ? mapped?.tmdbMovieId : mapped?.tmdbShowId;
   let match = mappedId
     ? { id:mappedId, title:media.title?.english || media.title?.romaji, name:media.title?.english || media.title?.romaji }
     : null;
