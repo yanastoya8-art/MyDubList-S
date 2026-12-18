@@ -163,6 +163,7 @@ async function handleAnimeSearch(request, env) {
   catch { return json({ error: "Request body must be valid JSON." }, 400); }
 
   const page = Math.max(1, Math.min(10000, Number(filters.providerPage) || 1));
+  let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1, Number(filters.providerOffset) || 0));
   const sort = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "TITLE_ROMAJI"]
     .includes(filters.sort) ? filters.sort : "POPULARITY_DESC";
 
