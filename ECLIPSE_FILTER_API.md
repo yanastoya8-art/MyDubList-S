@@ -41,7 +41,7 @@ The endpoint returns a Tenrai provider-page cursor. Tenrai pages are scanned in 
 - Minimum score defaults to 60/100.
 - Minimum episode duration is 20 minutes when enabled.
 - Hentai, Yuri and Yaoi are excluded by default.
-- Documentary, talk show, podcast, news, musical and reality categories are excluded when AniList metadata exposes them.
+- Documentary, talk show, podcast, news, musical and reality categories are excluded when Tenrai/MAL metadata exposes them.
 - Specials, OVAs and ONAs are excluded by default.
 - Format, status, date range, genre/tag inclusion/exclusion and sorting are supported.
 - Results are anime-only and returned in batches of 30.
