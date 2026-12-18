@@ -30,7 +30,7 @@ It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to
 }
 ```
 
-Genre/tag inclusion uses OR semantics; exclusion rejects a title matching any excluded value. `harem` and `isekai` accept `include`, `exclude`, or `any`.
+Genre and tag/theme inclusion share one combined OR group: a title qualifies when it matches at least one selected genre OR tag/theme. Genre and tag exclusions remain independent and reject a title matching any excluded value. `harem` and `isekai` accept `include`, `exclude`, or `any`.
 
 The endpoint returns an AniList provider-page cursor. Provider pages are not the same as filtered result pages: the app should continue from `providerPage` until it has enough filtered results.
 
