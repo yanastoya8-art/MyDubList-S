@@ -342,7 +342,7 @@ function chooseTMDBCertification(groups) {
   const byRegion = new Map();
   for (const group of groups || []) {
     const region = String(group.region || group.iso_3166_1 || "").toUpperCase();
-    const rawValues = group.certifications || group.release_dates || group.ratings || [];
+    const rawValues = group.certifications || group.release_dates || group.ratings || (group.rating ? [group.rating] : []);
     const values = rawValues.map(entry => typeof entry === "string" ? entry :
       (entry.certification || entry.rating || "")).filter(Boolean);
     if (!region || !values.length) continue;
@@ -462,8 +462,8 @@ function toTMDBSearchResult(media, verdict) {
       anilistId: media.id,
       malId: media.idMal,
       format: media.format,
-      anime_genres: media.genres || [],
-      anime_tags: (media.tags || []).map(tag => tag.name)
+      animeGenres: media.genres || [],
+      animeTags: (media.tags || []).map(tag => tag.name)
     },
     age_rating: verdict.certification,
     age_rating_region: verdict.region,
