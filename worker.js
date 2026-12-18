@@ -36,7 +36,14 @@ function normalizedSet(values) {
     .map(v => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .trim().toLowerCase()
       .replace(/\bsuperpowers?\b/g, "super power")
-      .replace(/\bscience fiction\b|\bsci fi\b/g, "sci-fi"))
+      .replace(/\bscience fiction\b|\bsci fi\b/g, "sci-fi")
+      .replace(/pernatral/g, "supernatural")
+      .replace(/sychological/g, "psychological")
+      .replace(/spense/g, "suspense")
+      .replace(/honen/g, "shounen")
+      .replace(/super natural/g, "supernatural")
+      .replace(/vampires?/g, "vampire")
+      .replace(/mythologies/g, "mythology"))
     .filter(Boolean));
 }
 
@@ -337,7 +344,9 @@ function toTMDBSearchResult(media, verdict, dubLanguages) {
     anime_score: media.averageScore ?? null,
     anime_runtime_minutes: media.duration ?? null,
     anime_format: media.format,
-    anime_status: media.status
+    anime_status: media.status,
+    anime_season_mappings: verdict.aniMapMappings || [],
+    anime_canonical_mapping_source: verdict.canonicalMappingSource || "TMDB title match"
   };
 }
 
@@ -355,6 +364,7 @@ async function handleAnimeSearch(request, env) {
 
   try {
     const dubIndex = await loadDubIndex(env);
+    const acceptedByCanonicalID = new Map();
     const accepted = [];
     let providerPage = page;
     let hasNextPage = true;
@@ -408,7 +418,25 @@ async function handleAnimeSearch(request, env) {
           ...(dubIndex.englishIDs.has(malID) ? ["English"] : []),
           ...(dubIndex.spanishIDs.has(malID) ? ["Spanish"] : [])
         ];
-        accepted.push(toTMDBSearchResult(candidates[i].media, verdict, dubLanguages));
+        const result = toTMDBSearchResult(candidates[i].media, verdict, dubLanguages);
+        const canonicalKey = String(result.media_type) + ":" + String(result.id);
+        const existing = acceptedByCanonicalID.get(canonicalKey);
+        if (existing) {
+          const mappings = new Map();
+          for (const mapping of [...(existing.anime_season_mappings || []), ...(result.anime_season_mappings || [])]) {
+            const key = [mapping.anilistId, mapping.tmdbShowId, mapping.tmdbMovieId, mapping.tmdbSeason].join(":");
+            mappings.set(key, mapping);
+          }
+          existing.anime_season_mappings = [...mappings.values()];
+          existing.anime_related_anilist_ids = [...new Set([
+            ...(existing.anime_related_anilist_ids || [existing.anime_identity_seed.anilistId]),
+            result.anime_identity_seed.anilistId
+          ])];
+          existing.dub_languages = [...new Set([...(existing.dub_languages || []), ...dubLanguages])];
+        } else {
+          acceptedByCanonicalID.set(canonicalKey, result);
+          accepted.push(result);
+        }
         if (accepted.length >= PAGE_SIZE) {
           nextOffset = candidates[i].itemIndex + 1;
           break;
@@ -449,6 +477,9 @@ async function handleAnimeSearch(request, env) {
       candidatesChecked,
       certificationRejected,
       productionRejected,
+      duplicateSeasonEntriesMerged: [...acceptedByCanonicalID.values()].reduce((total, item) =>
+        total + Math.max(0, (item.anime_related_anilist_ids || []).length - 1), 0),
+      seasonMappingProvider: "AniMap",
       ageRatingPolicy: "TMDB certification age >= 13; All Ages, below-13, unmatched and unrated titles are excluded.",
       ageRatingProvider: "TMDB",
       elapsedMs: Date.now() - startedAt,
