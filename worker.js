@@ -116,7 +116,8 @@ function matchesFilters(media, filters) {
   if (filters.hideYuri !== false && (tags.has("yuri") || genres.has("yuri"))) return false;
   if (filters.hideYaoi !== false && (tags.has("yaoi") || genres.has("yaoi"))) return false;
   if (filters.hideUnwantedCategories !== false &&
-      [...DEFAULT_EXCLUDED_GENRES].some(x => genres.has(x))) return false;
+      [...DEFAULT_EXCLUDED_GENRES].some(x => genres.has(x) || tags.has(x))) return false;
+  if (filters.hideHentai !== false && media.isAdult === true) return false;
 
   if (filters.hideSpecialsAndOVAs !== false &&
       ["SPECIAL", "OVA", "ONA"].includes(media.format)) return false;
