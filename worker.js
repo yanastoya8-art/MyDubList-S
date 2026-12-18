@@ -390,6 +390,8 @@ async function handleAnimeSearch(request, env) {
     let candidatesChecked = 0;
     let certificationRejected = 0;
     let productionRejected = 0;
+    const rejectionStats = {};
+    const rejectionSamples = [];
     const maxCandidatesPerPage = 30;
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
@@ -420,6 +422,21 @@ async function handleAnimeSearch(request, env) {
         if (!verdict || verdict.error || !verdict.matched ||
             !Number.isFinite(verdict.age) || verdict.age < 13) {
           certificationRejected += 1;
+          const reason = verdict?.error ? "tmdb_api_error" :
+            (verdict?.reason || (!verdict?.matched ? "tmdb_unmatched" :
+            (!Number.isFinite(verdict?.age) ? "tmdb_rating_unknown" : "tmdb_below_13")));
+          rejectionStats[reason] = (rejectionStats[reason] || 0) + 1;
+          if (rejectionSamples.length < 8) {
+            rejectionSamples.push({
+              malId: candidates[i].media.idMal,
+              title: candidates[i].media.title?.english || candidates[i].media.title?.romaji,
+              reason,
+              detail: verdict?.error || verdict?.reason || null,
+              certification: verdict?.certification || null,
+              region: verdict?.region || null,
+              age: verdict?.age ?? null
+            });
+          }
           continue;
         }
         if (verdict.productionVerified !== true) {
