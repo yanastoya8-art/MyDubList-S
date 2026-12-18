@@ -268,204 +268,23 @@ async function fetchTenraiPage(page, filters, sort) {
 }
 
 
-function normalizeAnimeTitle(value) {
-  return String(value || "")
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\b(the|a|an)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim().replace(/\s+/g, " ");
-}
-
-function titleSimilarity(left, right) {
-  const a = normalizeAnimeTitle(left);
-  const b = normalizeAnimeTitle(right);
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  const aa = new Set(a.split(" "));
-  const bb = new Set(b.split(" "));
-  const overlap = [...aa].filter(token => bb.has(token)).length;
-  return overlap / Math.max(aa.size, bb.size);
-}
-
-async function tmdbRequest(path, params, env) {
-  if (!env.TMDB_API_KEY) throw new Error("TMDB_API_KEY Worker secret is missing.");
-  const url = new URL("https://api.themoviedb.org/3" + path);
-  for (const [key, value] of Object.entries(params || {})) {
-    if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
-  }
-  url.searchParams.set("api_key", env.TMDB_API_KEY);
-  const response = await fetch(url, {
-    headers: { "accept": "application/json" },
-    signal: AbortSignal.timeout(9000)
-  });
-  if (!response.ok) {
-    const body = (await response.text()).slice(0, 500);
-    throw new Error("TMDB " + path + " failed (" + response.status + "): " + (body || response.statusText));
-  }
-  return response.json();
-}
-
-function certificationAge(certification, region) {
-  const value = String(certification || "").toUpperCase().trim()
-    .replace(/\+/g, "PLUS").replace(/[^A-Z0-9]/g, "");
-  if (!value) return null;
-  const maps = {
-    US: { G: 0, TVY: 0, TVG: 0, PG: 0, TVPG: 0, PG13: 13, TV14: 14, R: 17, TVMA: 17, NC17: 18, X: 18 },
-    GB: { U: 0, PG: 0, "12": 12, "12A": 12, "15": 15, "18": 18, R18: 18 },
-    BG: { A: 0, B: 0, C: 12, CPLUS: 14, D: 16, DPLUS: 16, X: 18 },
-    DE: { "0": 0, "6": 6, "12": 12, "16": 16, "18": 18 },
-    FR: { U: 0, "10": 10, "12": 12, "16": 16, "18": 18 },
-    ES: { APTA: 0, "7": 7, "12": 12, "16": 16, "18": 18, X: 18 },
-    CA: { G: 0, PG: 0, "14A": 14, "18A": 18, R: 18, A: 18 },
-    JP: { G: 0, PG12: 12, R15PLUS: 15, R18PLUS: 18 },
-    AU: { G: 0, PG: 0, M: 15, MA15: 15, MA15PLUS: 15, R18PLUS: 18, X18PLUS: 18 },
-    KR: { ALL: 0, "12": 12, "15": 15, "19": 19 },
-    BR: { L: 0, "10": 10, "12": 12, "14": 14, "16": 16, "18": 18 },
-    IN: { U: 0, UA: 12, UA13PLUS: 13, UA16PLUS: 16, A: 18, S: 18 }
-  };
-  if (maps[region] && Object.prototype.hasOwnProperty.call(maps[region], value)) {
-    return maps[region][value];
-  }
-  if (["ALLAGES", "EVERYONE", "E", "L"].includes(value)) return 0;
-  if (value.startsWith("PG13") || value.startsWith("R13")) return 13;
-  if (value.startsWith("TV14")) return 14;
-  if (value.startsWith("TVMA") || value.startsWith("R17")) return 17;
-  if (value.startsWith("R18") || value.startsWith("NC17") || value.startsWith("RX")) return 18;
-  const age = value.match(/(?:^|PG|TV)(\d{1,2})(?:PLUS|A)?$/);
-  if (age) return Math.min(21, Number(age[1]));
-  return null;
-}
-
-function chooseTMDBCertification(groups) {
-  const preferred = ["BG", "GB", "DE", "FR", "ES", "IT", "NL", "SE", "NO", "DK", "FI", "PL", "IE", "PT", "AT", "BE", "CH", "CZ", "GR", "RO", "HU", "US", "CA", "AU", "JP"];
-  const byRegion = new Map();
-  for (const group of groups || []) {
-    const region = String(group.region || group.iso_3166_1 || "").toUpperCase();
-    const rawValues = group.certifications || group.release_dates || group.ratings || (group.rating ? [group.rating] : []);
-    const values = rawValues.map(entry => typeof entry === "string" ? entry :
-      (entry.certification || entry.rating || "")).filter(Boolean);
-    if (!region || !values.length) continue;
-    const known = values.map(value => ({ value, age: certificationAge(value, region) }))
-      .filter(item => item.age !== null);
-    if (known.length) byRegion.set(region, known.sort((a,b) => b.age-a.age)[0]);
-  }
-  for (const region of preferred) {
-    const value = byRegion.get(region);
-    if (value) return { region, certification: value.value, age: value.age };
-  }
-  const fallback = [...byRegion.entries()].sort((a,b) => b[1].age-a[1].age || a[0].localeCompare(b[0]))[0];
-  return fallback ? { region: fallback[0], certification: fallback[1].value, age: fallback[1].age } : null;
-}
-
-function hasUnofficialProductionSignals(media, details) {
-  const companies = (details.production_companies || []).map(value => value.name).filter(Boolean);
-  if (!companies.length) return true; // no verified production record
-  const text = [
-    media.title?.english, media.title?.romaji,
-    details.overview, ...companies
-  ].join(" ").toLowerCase();
-  const blocked = [
-    "fan made", "fanmade", "fan film", "fan production", "fan project",
-    "unofficial", "independent web animation", "independent anime",
-    "youtube original", "youtube series", "youtuber", "creator made",
-    "content creator", "creator studio", "fan studio", "studio71",
-    "jellysmack", "rooster teeth", "dhar mann", "mrbeast", "smosh",
-    "the try guys", "watcher entertainment", "markiplier", "jacksepticeye",
-    "logan paul", "jake paul", "sidemen", "sssniperwolf", "dude perfect",
-    "mythical entertainment", "jubilee media"
-  ];
-  return blocked.some(term => text.includes(term));
-}
-
-async function resolveTMDBAnime(media, env) {
-  const cacheKey = String(media.idMal);
-  const cached = tmdbAnimeCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
-
-  const mediaType = media.format === "MOVIE" ? "movie" : "tv";
-  const titles = [...new Set([
-    media.title?.english, media.title?.romaji, media.title?.native
-  ].filter(Boolean))];
-  const year = Number(media.startDate?.year) || undefined;
-  let match = null;
-  let bestScore = 0;
-
-  for (const title of titles) {
-    const path = mediaType === "movie" ? "/search/movie" : "/search/tv";
-    const payload = await tmdbRequest(path, {
-      query: title,
-      include_adult: false,
-      language: "en-US",
-      page: 1,
-      ...(mediaType === "movie" ? { year } : { first_air_date_year: year })
-    }, env);
-    for (const candidate of payload.results || []) {
-      const names = mediaType === "movie"
-        ? [candidate.title, candidate.original_title]
-        : [candidate.name, candidate.original_name];
-      const score = Math.max(...names.map(name => titleSimilarity(title, name)), 0);
-      const date = mediaType === "movie" ? candidate.release_date : candidate.first_air_date;
-      const candidateYear = Number(String(date || "").slice(0, 4)) || null;
-      const yearPenalty = year && candidateYear ? Math.abs(year - candidateYear) : 0;
-      const adjusted = score - Math.min(0.25, yearPenalty * 0.04);
-      if (adjusted > bestScore) {
-        bestScore = adjusted;
-        match = candidate;
-      }
+async function resolveTMDBBatch(candidates, env) {
+  const output = new Array(candidates.length);
+  for (let start = 0; start < candidates.length; start += 10) {
+    const chunk = candidates.slice(start, start + 10);
+    if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
+    const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items: chunk.map(value => value.media) })
+    }));
+    if (!response.ok) throw new Error("TMDB certification subworker HTTP " + response.status);
+    const payload = await response.json();
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    for (let index = 0; index < chunk.length; index++) {
+      output[start + index] = results[index] || { idMal: chunk[index].media.idMal, error: "TMDB certification result missing." };
     }
-    if (bestScore >= 0.999) break;
   }
-
-  // Never attach a certification from a merely similar title.
-  if (!match || bestScore < 0.82) {
-    const value = { matched: false, age: null, reason: "tmdb_title_unmatched" };
-    tmdbAnimeCache.set(cacheKey, { value, expiresAt: Date.now() + TMDB_UNKNOWN_CACHE_TTL_MS });
-    return value;
-  }
-
-  const details = mediaType === "movie"
-    ? await tmdbRequest("/movie/" + match.id, { append_to_response: "release_dates" }, env)
-    : await tmdbRequest("/tv/" + match.id, { append_to_response: "content_ratings" }, env);
-  const certificationGroups = mediaType === "movie"
-    ? details.release_dates?.results || []
-    : details.content_ratings?.results || [];
-  const certification = chooseTMDBCertification(certificationGroups);
-  const value = certification
-    ? { matched: true, tmdbId: match.id, mediaType, title: mediaType === "movie" ? match.title : match.name,
-        certification: certification.certification, region: certification.region, age: certification.age,
-        overview: details.overview || match.overview || "",
-        posterPath: details.poster_path || match.poster_path || null,
-        backdropPath: details.backdrop_path || match.backdrop_path || null,
-        originalLanguage: details.original_language || match.original_language || "ja",
-        originCountry: details.origin_country || ["JP"],
-        genreIds: details.genres?.map(value => value.id) || match.genre_ids || [],
-        voteAverage: Number(details.vote_average ?? match.vote_average ?? 0),
-        voteCount: Number(details.vote_count ?? match.vote_count ?? 0),
-        popularity: Number(details.popularity ?? match.popularity ?? media.popularity ?? 0),
-        productionCompanies: (details.production_companies || []).map(value => value.name).filter(Boolean),
-        productionVerified: !hasUnofficialProductionSignals(media, details)
-      }
-    : { matched: true, tmdbId: match.id, mediaType, age: null, reason: "tmdb_certification_missing" };
-  tmdbAnimeCache.set(cacheKey, {
-    value,
-    expiresAt: Date.now() + (certification ? TMDB_CACHE_TTL_MS : TMDB_UNKNOWN_CACHE_TTL_MS)
-  });
-  return value;
-}
-
-async function mapWithConcurrency(items, concurrency, callback) {
-  const output = new Array(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (true) {
-      const index = cursor++;
-      if (index >= items.length) return;
-      try { output[index] = await callback(items[index], index); }
-      catch (error) { output[index] = { error: String(error?.message || error) }; }
-    }
-  });
-  await Promise.all(workers);
   return output;
 }
 
@@ -530,7 +349,8 @@ async function handleAnimeSearch(request, env) {
     let pagesScanned = 0;
     let candidatesChecked = 0;
     let certificationRejected = 0;
-    const maxCandidatesPerPage = 80;
+    let productionRejected = 0;
+    const maxCandidatesPerPage = 30;
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
@@ -550,9 +370,7 @@ async function handleAnimeSearch(request, env) {
         if (candidates.length >= maxCandidatesPerPage) break;
       }
 
-      const verdicts = await mapWithConcurrency(candidates, 16, async candidate => {
-        return resolveTMDBAnime(candidate.media, env);
-      });
+      const verdicts = await resolveTMDBBatch(candidates, env);
       candidatesChecked += candidates.length;
 
       for (let i = 0; i < candidates.length; i++) {
@@ -560,9 +378,12 @@ async function handleAnimeSearch(request, env) {
         // Strict 13+ gate: a matched title, a known TMDB certification and
         // a minimum age of 13 are all mandatory. Unknowns fail closed.
         if (!verdict || verdict.error || !verdict.matched ||
-            !Number.isFinite(verdict.age) || verdict.age < 13 ||
-            verdict.productionVerified !== true) {
+            !Number.isFinite(verdict.age) || verdict.age < 13) {
           certificationRejected += 1;
+          continue;
+        }
+        if (verdict.productionVerified !== true) {
+          productionRejected += 1;
           continue;
         }
         accepted.push(toTMDBSearchResult(candidates[i].media, verdict));
@@ -598,7 +419,7 @@ async function handleAnimeSearch(request, env) {
       pagesScanned,
       candidatesChecked,
       certificationRejected,
-      productionRejected: candidatesChecked - accepted.length - certificationRejected,
+      productionRejected,
       ageRatingPolicy: "TMDB certification age >= 13; All Ages, below-13, unmatched and unrated titles are excluded.",
       ageRatingProvider: "TMDB",
       elapsedMs: Date.now() - startedAt,
