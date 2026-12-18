@@ -396,7 +396,7 @@ async function handleAnimeSearch(request, env) {
 
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
-      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 500));
+      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 120));
       const payload = await fetchTenraiPage(providerPage, filters, sort);
       const providerItems = Array.isArray(payload.data) ? payload.data : [];
       hasNextPage = Boolean(payload.pagination?.has_next_page);
