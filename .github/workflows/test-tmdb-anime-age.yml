@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/test-tmdb-anime-age.yml, test-tmdb-anime-trigger.txt, test-tmdb-anime-trigger-2.txt]
+    paths: [.github/workflows/test-tmdb-anime-age.yml, worker.js, tmdb-cert-worker.js]
 permissions:
   contents: read
 jobs:
