@@ -247,7 +247,7 @@ export default {
     let body;
     try { body = await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
     if (!Array.isArray(body.items) || body.items.length > 60) return Response.json({error:"Batch must contain 1-60 anime."},{status:400});
-    const results = await mapLimit(body.items,30,item=>resolve(item,env));
+    const results = await mapLimit(body.items,60,item=>resolve(item,env));
     return Response.json({results},{headers:{"cache-control":"no-store"}});
   }
 };
