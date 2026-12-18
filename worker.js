@@ -170,13 +170,22 @@ function matchesFilters(media, filters) {
   // Explicit movie exclusion is independent of the formats picker so the
   // app's "exclude anime movies" preference cannot be lost when formats are
   // omitted or sent with stale values.
-  if ((filters.excludeMovies === true || filters.hideMovies === true ||
-       filters.includeMovies === false) && media.format === "MOVIE") return false;
-
-  const requestedFormats = normalizedSet(filters.formats)
-    .values();
-  const formatAliases = { tv: "TV", movie: "MOVIE", movies: "MOVIE", ova: "OVA", ona: "ONA", special: "SPECIAL" };
+  const requestedFormats = normalizedSet(filters.formats);
+  const formatAliases = { tv: "TV", movie: "MOVIE", movies: "MOVIE", tv_short: "TV_SHORT", tv_special: "SPECIAL", special: "SPECIAL", ova: "OVA", ona: "ONA" };
   const formats = new Set([...requestedFormats].map(value => formatAliases[value] || value.toUpperCase()));
+
+  // Movie exclusion defaults to ON for Eclipse anime browsing. An explicit
+  // includeMovies=true is the only way to opt back in; the formats picker is
+  // also authoritative when it contains TV formats but no movie format.
+  const movieAllowed = filters.includeMovies === true ||
+    filters.excludeMovies === false || filters.hideMovies === false;
+  const explicitlyExcludeMovies = filters.excludeMovies === true ||
+    filters.hideMovies === true || filters.includeMovies === false;
+  const tvOnlyFormats = formats.size > 0 &&
+    [...formats].some(value => value === "TV" || value === "TV_SHORT") &&
+    !formats.has("MOVIE");
+  if (media.format === "MOVIE" &&
+      (explicitlyExcludeMovies || (!movieAllowed && (tvOnlyFormats || filters.excludeMovies !== false)))) return false;
   if (formats.size && !formats.has(media.format)) return false;
   const requestedStatuses = normalizedSet(filters.statuses);
   if (requestedStatuses.size && !requestedStatuses.has(media.status.toLowerCase())) return false;
