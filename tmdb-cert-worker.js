@@ -92,54 +92,10 @@ function unofficial(media, details) {
     "jake paul","sidemen","sssniperwolf","dude perfect","mythical entertainment","jubilee media"
   ].some(term => text.includes(term));
 }
-async function loadAniMapGlobalIndex() {
-  if (aniMapGlobalIndex) return aniMapGlobalIndex;
-  if (aniMapGlobalIndexPromise) return aniMapGlobalIndexPromise;
-  aniMapGlobalIndexPromise = (async () => {
-    const response = await fetch("https://animap.s0n1c.ca/mappings/all", {
-      headers: { accept:"application/json", "user-agent":"Eclipse/1.0" },
-      signal: AbortSignal.timeout(3200),
-      cf: { cacheEverything:true, cacheTtl:86400 }
-    });
-    if (!response.ok) throw new Error("AniMap global index HTTP " + response.status);
-    const length = Number(response.headers.get("content-length") || 0);
-    if (length > 32 * 1024 * 1024) throw new Error("AniMap global index exceeds size boundary.");
-    const rows = await response.json();
-    if (!Array.isArray(rows) || rows.length > 500000) throw new Error("AniMap global index shape/size invalid.");
-    const index = new Map();
-    for (const row of rows) {
-      const anilistId = Number(row.anilist_id || row.anilistId);
-      if (!Number.isInteger(anilistId) || anilistId <= 0) continue;
-      const mapping = {
-        anilistId,
-        malId:Number(row.mal_id || row.malId) || null,
-        kitsuId:Number(row.kitsu_id || row.kitsuId) || null,
-        tmdbShowId:Number(row.tmdb_show_id || row.tmdbShowId) || null,
-        tmdbMovieId:Number(row.tmdb_movie_id || row.tmdbMovieId) || null,
-        tmdbSeason:Number.isInteger(Number(row.tmdb_season ?? row.tmdbSeason)) ? Number(row.tmdb_season ?? row.tmdbSeason) : null,
-        tvdbId:Number(row.tvdb_id || row.tvdbId) || null,
-        tvdbSeason:Number.isInteger(Number(row.tvdb_season ?? row.tvdbSeason)) ? Number(row.tvdb_season ?? row.tvdbSeason) : null,
-        tvdbEpisodeOffset:Number.isInteger(Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset)) ? Number(row.tvdb_epoffset ?? row.tvdbEpisodeOffset) : null,
-        imdbId:row.imdb_id || row.imdbId || null,
-        mediaType:row.media_type || row.mediaType || null
-      };
-      if (!index.has(anilistId)) index.set(anilistId, []);
-      index.get(anilistId).push(mapping);
-    }
-    aniMapGlobalIndex = index;
-    return index;
-  })().finally(() => { aniMapGlobalIndexPromise = null; });
-  return aniMapGlobalIndexPromise;
-}
-async function resolveAniMap(media) {
-  const id = Number(media.id);
-  if (!Number.isInteger(id) || id <= 0) return [];
-  const cached = aniMapCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
-  const index = await loadAniMapGlobalIndex();
-  const mappings = index.get(id) || [];
-  aniMapCache.set(id,{value:mappings,expiresAt:Date.now()+CACHE_TTL_MS});
-  return mappings;
+async function resolveAniMap(_media) {
+  // Anime episode/season hydration remains on Eclipse's existing AniMap
+  // detail resolver. Browse uses TMDB-native canonical IDs for deduplication.
+  return [];
 }
 
 async function searchTMDBTitle(media, env) {
@@ -169,8 +125,7 @@ async function resolve(media, env) {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  let aniMapMappings = [];
-  try { aniMapMappings = await resolveAniMap(media); } catch { /* title fallback below */ }
+  const aniMapMappings = [];
 
   const isMovieFormat = media.format === "MOVIE";
   const mappedMovie = aniMapMappings.find(row => row.tmdbMovieId);
