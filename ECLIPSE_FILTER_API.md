@@ -32,26 +32,27 @@ It combines MyDubList's English OR Spanish dubbed-title datasets with the MAL-to
 
 Genre and tag/theme inclusion share one combined OR group: a title qualifies when it matches at least one selected genre OR tag/theme. Genre and tag exclusions remain independent and reject a title matching any excluded value. `harem` and `isekai` accept `include`, `exclude`, or `any`.
 
-The endpoint returns a Tenrai provider-page cursor. Tenrai pages are scanned in order and each response is converted into the AniList-shaped object expected by Eclipse, retaining the AniList ID needed by AniMap. Provider pages are not the same as filtered result pages: the app should continue from `providerPage` until it has enough filtered results.
+The endpoint returns TMDB-native search-result objects, with an `anime_identity_seed` containing the AniList and MAL IDs required by AniMap. `providerPage` and `providerOffset` are opaque provider cursors; the app must send both back on the next request rather than treating them as ordinary page numbers.
 
 ## Filters and boundaries
 
 - English OR Spanish MyDubList dub qualification is required. The endpoint uses MAL IDs from the MyDubList dub datasets and the MAL-to-AniList crosswalk; missing crosswalk entries are omitted so AniMap receives a valid AniList ID.
 - Minimum release year is clamped to 1994.
 - Minimum score defaults to 60/100.
-- Minimum episode duration is 20 minutes when enabled.
+- Minimum episode duration defaults to 20 minutes when enabled; optional minimum/maximum runtime bounds are applied against the main anime entry's episode duration, not specials or OVAs.
+- Optional minimum vote count, exact included/excluded years and origin-country selections are also applied on the Worker.
 - Hentai, Yuri and Yaoi are excluded by default.
 - Documentary, talk show, podcast, news, musical and reality categories are excluded when Tenrai/MAL metadata exposes them.
 - Specials, OVAs and ONAs are excluded by default.
 - Format, status, date range, genre/tag inclusion/exclusion and sorting are supported.
 - Results are anime-only and returned in batches of 30.
 
-TMDB is the only age-certification provider for this endpoint. Each candidate must resolve to a high-confidence TMDB title match and a known TMDB certification of at least 13+. The Worker rejects All Ages, PG/under-13, unmatched titles, missing certifications and unknown certifications. TV uses `/tv/{id}/content_ratings`; movies use `/movie/{id}/release_dates`. It prefers Bulgaria and other European certifications before international fallbacks. Certification lookups are cached in Worker memory for 30 days (unknown results for 15 minutes). The API returns TMDB-native IDs and `TMDBSearchResult`-compatible objects with the AniList/MAL identity seed required by AniMap. Age, dub, year, score, runtime, genres/themes, format and release-status filtering are performed server-side.
+TMDB is the only age-certification provider for this endpoint. Each candidate must resolve to a high-confidence TMDB title match and a known TMDB certification of at least 13+. The Worker rejects All Ages, PG/under-13, unmatched titles, missing certifications and unknown certifications. TV uses `/tv/{id}/content_ratings`; movies use `/movie/{id}/release_dates`. It prefers Bulgaria and other European certifications before international fallbacks. Certification lookups are cached in the certification subworker's memory for 30 days (unknown results for 15 minutes), and TMDB HTTP responses are edge-cached for 24 hours. The API returns TMDB-native IDs and `TMDBSearchResult`-compatible objects with the AniList/MAL identity seed required by AniMap. Age, dub, year, score, runtime, genres/themes, format and release-status filtering are performed server-side.
 
 ## Secrets
 
-Tenrai's public catalogue API is queried without credentials. The Cloudflare Worker requires the `TMDB_API_KEY` secret. The deploy workflow provisions it from the GitHub Actions repository secret of the same name; keep it out of source control and the iOS app. MyDubList datasets are read from this repository's static assets.
+Tenrai's public catalogue API is queried without credentials. The dedicated `mydublist-tmdb-cert` Cloudflare subworker requires the `TMDB_API_KEY` secret. The deploy workflow provisions it from the GitHub Actions repository secret of the same name using Wrangler's versioned secret command; keep it out of source control and the iOS app. The main catalogue Worker calls the subworker through a service binding so batches of TMDB lookups stay within Cloudflare's per-invocation subrequest limit. MyDubList datasets are read from this repository's static assets.
 
 ## Deployment
 
-Deploy with Wrangler after committing this fork. Static MyDubList assets remain served from the same origin; only `/api/eclipse/*` is handled by the Worker.
+Deployment publishes the TMDB certification subworker first, then the main catalogue Worker with its `TMDB_CERT_SERVICE` service binding. Static MyDubList assets remain served from the main Worker origin; only `/api/eclipse/*` is handled by the main Worker.
