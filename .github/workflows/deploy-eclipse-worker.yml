@@ -45,7 +45,7 @@ jobs:
             echo "Missing GitHub Actions secret TMDB_API_KEY."
             exit 1
           fi
-          printf '%s' "$TMDB_API_KEY" | npx --yes wrangler@4 secret put TMDB_API_KEY --config wrangler-tmdb-cert.jsonc
+          printf '%s' "$TMDB_API_KEY" | npx --yes wrangler@4 versions secret put TMDB_API_KEY --config wrangler-tmdb-cert.jsonc
 
       - name: Deploy TMDB certification subworker
         run: npx --yes wrangler@4 deploy --config wrangler-tmdb-cert.jsonc
