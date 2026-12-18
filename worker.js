@@ -50,20 +50,29 @@ function canonicalTaxonomyLabel(value) {
   return aliases[key] || raw;
 }
 
+function taxonomyKey(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .trim().toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "")
+    .replace(/[-_/]+/g, " ").replace(/\s+/g, " ")
+    .replace(/\bsuperpowers?\b/g, "super power")
+    .replace(/\bscience fiction\b|\bsci fi\b/g, "sci fi")
+    .replace(/pernatral/g, "supernatural").replace(/sychological/g, "psychological")
+    .replace(/spense|thriller/g, "suspense").replace(/honen/g, "shounen")
+    .replace(/super natural/g, "supernatural").replace(/vampires?/g, "vampire")
+    .replace(/mythologies/g, "mythology");
+}
+const TAXONOMY_EQUIVALENTS = [
+  ["action and adventure", "action", "adventure"],
+  ["sci fi and fantasy", "sci fi", "fantasy"],
+  ["thriller", "suspense"], ["mahou shoujo", "magical girl"],
+  ["shoujo ai", "girls love"], ["shounen ai", "boys love"]
+];
+function taxonomyMatches(left, right) {
+  const a = taxonomyKey(left), b = taxonomyKey(right);
+  return a === b || TAXONOMY_EQUIVALENTS.some(group => group.includes(a) && group.includes(b));
+}
 function normalizedSet(values) {
-  return new Set((Array.isArray(values) ? values : [])
-    .map(v => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      .trim().toLowerCase()
-      .replace(/\bsuperpowers?\b/g, "super power")
-      .replace(/\bscience fiction\b|\bsci fi\b/g, "sci-fi")
-      .replace(/pernatral/g, "supernatural")
-      .replace(/sychological/g, "psychological")
-      .replace(/spense/g, "suspense")
-      .replace(/honen/g, "shounen")
-      .replace(/super natural/g, "supernatural")
-      .replace(/vampires?/g, "vampire")
-      .replace(/mythologies/g, "mythology"))
-    .filter(Boolean));
+  return new Set((Array.isArray(values) ? values : []).map(taxonomyKey).filter(Boolean));
 }
 
 async function assetJSON(env, path) {
@@ -120,15 +129,15 @@ function matchesFilters(media, filters) {
   // qualify through either an AniList genre or an AniList tag/theme.
   const includeValues = new Set([...includeGenres, ...includeTags]);
   if (includeValues.size &&
-      ![...includeValues].some(value => genres.has(value) || tags.has(value))) return false;
+      ![...includeValues].some(value => [...genres, ...tags].some(actual => taxonomyMatches(value, actual)))) return false;
 
-  if ([...excludeGenres].some(x => genres.has(x))) return false;
-  if ([...excludeTags].some(x => tags.has(x))) return false;
+  if ([...excludeGenres].some(x => [...genres].some(actual => taxonomyMatches(x, actual)))) return false;
+  if ([...excludeTags].some(x => [...tags].some(actual => taxonomyMatches(x, actual)))) return false;
 
-  if (filters.harem === "include" && !tags.has("harem") && !genres.has("harem")) return false;
-  if (filters.harem === "exclude" && (tags.has("harem") || genres.has("harem"))) return false;
-  if (filters.isekai === "include" && !tags.has("isekai") && !genres.has("isekai")) return false;
-  if (filters.isekai === "exclude" && (tags.has("isekai") || genres.has("isekai"))) return false;
+  if (filters.harem === "include" && ![...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
+  if (filters.harem === "exclude" && [...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
+  if (filters.isekai === "include" && ![...tags, ...genres].some(value => taxonomyMatches(value, "isekai"))) return false;
+  if (filters.isekai === "exclude" && [...tags, ...genres].some(value => taxonomyMatches(value, "isekai"))) return false;
 
   if (filters.hideHentai !== false && (tags.has("hentai") || genres.has("hentai"))) return false;
   if (filters.hideYuri !== false && (tags.has("yuri") || genres.has("yuri"))) return false;
