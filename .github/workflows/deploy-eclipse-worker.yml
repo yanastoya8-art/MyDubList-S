@@ -1,0 +1,39 @@
+name: Deploy MyDubList Eclipse Worker
+
+on:
+  push:
+    branches:
+      - main
+      - eclipse-anime-filter-api
+    paths:
+      - "worker.js"
+      - "wrangler.jsonc"
+      - "dubs/**"
+      - "index.html"
+      - "assets/**"
+      - ".github/workflows/deploy-eclipse-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Worker syntax
+        run: node --check worker.js
+
+      - name: Deploy to Cloudflare Workers
+        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
