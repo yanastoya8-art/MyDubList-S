@@ -98,7 +98,7 @@ async function loadAniMapGlobalIndex() {
   aniMapGlobalIndexPromise = (async () => {
     const response = await fetch("https://animap.s0n1c.ca/mappings/all", {
       headers: { accept:"application/json", "user-agent":"Eclipse-MyDubList/1.0" },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(1500),
       cf: { cacheEverything:true, cacheTtl:86400 }
     });
     if (!response.ok) throw new Error("AniMap global index HTTP " + response.status);
@@ -243,8 +243,8 @@ export default {
     if (url.pathname !== "/batch" || request.method !== "POST") return Response.json({error:"Not found"},{status:404});
     let body;
     try { body = await request.json(); } catch { return Response.json({error:"Invalid JSON"},{status:400}); }
-    if (!Array.isArray(body.items) || body.items.length > 30) return Response.json({error:"Batch must contain 1-30 anime."},{status:400});
-    const results = await mapLimit(body.items,15,item=>resolve(item,env));
+    if (!Array.isArray(body.items) || body.items.length > 60) return Response.json({error:"Batch must contain 1-60 anime."},{status:400});
+    const results = await mapLimit(body.items,30,item=>resolve(item,env));
     return Response.json({results},{headers:{"cache-control":"no-store"}});
   }
 };
