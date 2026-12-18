@@ -73,7 +73,10 @@ jobs:
               const genres = (item.anime_identity_seed.animeGenres || []).map(norm);
               const tags = (item.anime_identity_seed.animeTags || []).map(norm);
               const included = ["fantasy","sci-fi","supernatural","mythology","vampire","super power"];
-              if (!included.some(value => genres.includes(value) || tags.includes(value))) throw new Error("Combined genre/theme OR failed: " + item.name);
+              if (!included.some(value => genres.includes(value) || tags.includes(value))) {
+                console.log("INCLUDE MISMATCH", JSON.stringify({name:item.name,genres,tags,included}));
+                throw new Error("Combined genre/theme OR failed: " + item.name);
+              }
               const excluded = ["hentai","yuri","yaoi","harem","isekai","slice of life"];
               if (excluded.some(value => genres.includes(value) || tags.includes(value))) throw new Error("Excluded category returned: " + item.name);
             }
