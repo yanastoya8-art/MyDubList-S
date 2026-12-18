@@ -423,8 +423,15 @@ async function handleAnimeSearch(request, env) {
         }
         break;
       }
-      providerPage += 1;
-      offset = 0;
+      if (candidates.length >= maxCandidatesPerPage && nextOffset < providerItems.length) {
+        // Continue through the remaining part of this provider page in the
+        // next batch instead of silently skipping the unexamined titles.
+        offset = nextOffset;
+        hasNextPage = true;
+      } else {
+        providerPage += 1;
+        offset = 0;
+      }
     }
 
     return json({
