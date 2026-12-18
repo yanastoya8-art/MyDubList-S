@@ -65,7 +65,7 @@ jobs:
             }, null, 2));
             if (!response.ok) throw new Error(JSON.stringify(data));
             if (data.results?.length !== 30) throw new Error("Expected 30 results, got " + data.results?.length);
-            if (data.seasonMappingProvider !== "AniMap" || !(data.aniMapMappedCount > 0)) throw new Error("AniMap canonical mapping is not active.");
+            if (data.seasonMappingProvider !== "AniMap" || !(data.aniMapMappedCount > 0) || !(data.seasonMappingRows > 0)) throw new Error("AniMap canonical/season mapping is not active.");
             const uniqueCanonicalIds = new Set(data.results.map(item => item.media_type + ":" + item.id));
             if (uniqueCanonicalIds.size !== 30) throw new Error("Duplicate canonical TMDB anime entries returned.");
             for (const item of data.results) {
