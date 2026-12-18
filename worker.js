@@ -303,21 +303,15 @@ async function fetchTenraiPage(page, filters, sort) {
 
 async function resolveTMDBBatch(candidates, env) {
   if (!env.TMDB_CERT_SERVICE) throw new Error("TMDB certification service binding is missing.");
-  const chunks = [];
-  for (let start = 0; start < candidates.length; start += 10) {
-    chunks.push(candidates.slice(start, start + 10));
-  }
-  const batches = await Promise.all(chunks.map(async chunk => {
-    const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ items: chunk.map(value => value.media) })
-    }));
-    if (!response.ok) throw new Error("TMDB certification subworker HTTP " + response.status);
-    const payload = await response.json();
-    return Array.isArray(payload.results) ? payload.results : [];
+  if (!candidates.length) return [];
+  const response = await env.TMDB_CERT_SERVICE.fetch(new Request("https://tmdb-cert.internal/batch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ items: candidates.map(value => value.media) })
   }));
-  return batches.flat();
+  if (!response.ok) throw new Error("TMDB certification subworker HTTP " + response.status);
+  const payload = await response.json();
+  return Array.isArray(payload.results) ? payload.results : [];
 }
 function toTMDBSearchResult(media, verdict, dubLanguages) {
   const isMovie = verdict.mediaType === "movie";
