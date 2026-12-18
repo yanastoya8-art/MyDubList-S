@@ -1,0 +1,24 @@
+name: Diagnose AniList upstream
+on:
+  push:
+    branches: [fix/eclipse-anime-api]
+    paths: [.github/workflows/diagnose-anilist.yml]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare AniList direct and Worker requests
+        shell: bash
+        run: |
+          set +e
+          BODY='{"query":"query { Page(page: 1, perPage: 1) { media(type: ANIME) { id title { romaji } } } }"}'
+          echo "=== GitHub runner -> AniList ==="
+          curl -sS -D /tmp/direct.headers -o /tmp/direct.body -w 'HTTP=%{http_code} total=%{time_total}s\n' https://graphql.anilist.co --header 'Content-Type: application/json' --header 'Accept: application/json' --header 'User-Agent: Eclipse-MyDubList/1.0 (contact: yanastoya8-art)' --data "$BODY"
+          head -c 1200 /tmp/direct.headers; echo
+          head -c 2000 /tmp/direct.body; echo
+          echo "=== GitHub runner -> Cloudflare Worker ==="
+          curl -sS -D /tmp/worker.headers -o /tmp/worker.body -w 'HTTP=%{http_code} total=%{time_total}s\n' https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime --header 'Content-Type: application/json' --data '{"minimumRuntime":true,"minimumYear":1995,"minimumScore":60,"hideHentai":true,"hideYuri":true,"hideYaoi":true,"hideUnwantedCategories":true,"hideSpecialsAndOVAs":true,"hideUnreleased":true,"harem":"exclude","isekai":"exclude","includeGenres":["Fantasy","Sci-Fi","Supernatural"],"includeTags":["Mythology","Vampire","Super Power"],"excludeGenres":["Slice of Life"],"excludeTags":["Harem","Isekai"],"providerPage":1,"providerOffset":0,"sort":"POPULARITY_DESC"}'
+          head -c 1200 /tmp/worker.headers; echo
+          head -c 2000 /tmp/worker.body; echo
