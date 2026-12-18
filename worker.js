@@ -121,11 +121,17 @@ function matchesFilters(media, filters) {
   const minYear = Math.max(1994, Number(filters.minimumYear) || 1994);
   if (!year || year < minYear) return false;
   if (filters.maximumYear && year > Number(filters.maximumYear)) return false;
+  const includedYears = new Set((Array.isArray(filters.includeYears) ? filters.includeYears : []).map(Number));
+  const excludedYears = new Set((Array.isArray(filters.excludeYears) ? filters.excludeYears : []).map(Number));
+  if (includedYears.size && !includedYears.has(Number(year))) return false;
+  if (excludedYears.has(Number(year))) return false;
 
   if (filters.minimumRuntime !== false &&
       (!Number.isFinite(media.duration) || media.duration < 20)) return false;
 
-  if (filters.hideUnreleased !== false && media.status === "NOT_YET_RELEASED") return false;
+  if (filters.upcomingOnly === true && media.status !== "NOT_YET_RELEASED") return false;
+  if (filters.hideUnreleased !== false && filters.upcomingOnly !== true &&
+      media.status === "NOT_YET_RELEASED") return false;
 
   if (Array.isArray(filters.formats) && filters.formats.length &&
       !filters.formats.includes(media.format)) return false;
@@ -382,6 +388,11 @@ async function handleAnimeSearch(request, env) {
         }
         if (verdict.productionVerified !== true) {
           productionRejected += 1;
+          continue;
+        }
+        const allowedCountries = normalizedSet(filters.originCountries);
+        if (allowedCountries.size &&
+            !(verdict.originCountry || []).some(country => allowedCountries.has(String(country).toLowerCase()))) {
           continue;
         }
         accepted.push(toTMDBSearchResult(candidates[i].media, verdict));
