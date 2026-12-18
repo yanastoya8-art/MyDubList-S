@@ -69,7 +69,7 @@ jobs:
               if (["OVA","SPECIAL","ONA","MUSIC"].includes(item.anime_format)) throw new Error("Special/OVA exclusion failed: " + item.name);
               if (item.anime_status === "NOT_YET_RELEASED") throw new Error("Unreleased anime returned: " + item.name);
               if (item.production_metadata_checked !== true || !item.production_companies?.length) throw new Error("Official production not verified: " + item.name);
-              const norm = value => String(value).normalize("NFD")..toLowerCase();
+              const norm = value => String(value).toLowerCase().trim();
               const genres = (item.anime_identity_seed.animeGenres || []).map(norm);
               const tags = (item.anime_identity_seed.animeTags || []).map(norm);
               const included = ["fantasy","sci-fi","supernatural","mythology","vampire","super power"];
