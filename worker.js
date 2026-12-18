@@ -245,6 +245,9 @@ function tenraiSort(sort) {
   switch (sort) {
     case "SCORE_DESC": return ["score", "desc"];
     case "START_DATE_DESC": return ["start_date", "desc"];
+    case "START_DATE": return ["start_date", "asc"];
+    case "TRENDING_DESC": return ["members", "desc"];
+    case "POPULARITY_DESC": return ["members", "desc"];
     case "TITLE_ROMAJI": return ["title", "asc"];
     default: return ["members", "desc"];
   }
@@ -394,7 +397,7 @@ async function handleAnimeSearch(request, env) {
     hasExplicitCursor ? Number(filters.providerPage) : (savedCursor?.page || logicalPage)));
   let offset = Math.max(0, Math.min(PROVIDER_PAGE_SIZE - 1,
     hasExplicitCursor ? Number(filters.providerOffset) || 0 : (savedCursor?.offset || 0)));
-  const sortName = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "TITLE_ROMAJI"]
+  const sortName = ["SCORE_DESC", "POPULARITY_DESC", "START_DATE_DESC", "START_DATE", "TRENDING_DESC", "TITLE_ROMAJI"]
     .includes(filters.sort) ? filters.sort : "POPULARITY_DESC";
   const sort = tenraiSort(sortName);
   const startedAt = Date.now();
