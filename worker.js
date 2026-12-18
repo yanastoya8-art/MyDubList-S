@@ -5,6 +5,8 @@ const MAX_PROVIDER_PAGES_PER_REQUEST = 6;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 let dubIndexCache = null;
+const tenraiPageCache = new Map();
+const TENRAI_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 
 
@@ -224,6 +226,10 @@ async function fetchTenraiPage(page, filters, sort) {
     url.searchParams.set("status_exclude", "upcoming");
   }
 
+  const cacheKey = url.toString();
+  const cached = tenraiPageCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+
   const response = await fetch(url, {
     headers: {
       "accept": "application/json",
@@ -232,10 +238,30 @@ async function fetchTenraiPage(page, filters, sort) {
     signal: AbortSignal.timeout(12000)
   });
   if (!response.ok) {
+    const retryAfter = response.headers.get("retry-after");
     const body = (await response.text()).slice(0, 1000);
-    throw new Error("Tenrai request failed (" + response.status + "): " + (body || response.statusText));
+    throw new Error("Tenrai request failed (" + response.status + ")" +
+      (retryAfter ? " retry-after=" + retryAfter + "s" : "") + ": " +
+      (body || response.statusText));
   }
-  return response.json();
+
+  const data = await response.json();
+  // Share identical catalogue pages across users and filter combinations.
+  // Genre/theme include and exclude rules are applied locally after retrieval.
+  if (tenraiPageCache.size > 120) {
+    const now = Date.now();
+    for (const [key, value] of tenraiPageCache) {
+      if (value.expiresAt <= now) tenraiPageCache.delete(key);
+    }
+    while (tenraiPageCache.size > 120) {
+      tenraiPageCache.delete(tenraiPageCache.keys().next().value);
+    }
+  }
+  tenraiPageCache.set(cacheKey, {
+    expiresAt: Date.now() + TENRAI_PAGE_CACHE_TTL_MS,
+    data
+  });
+  return data;
 }
 
 async function handleAnimeSearch(request, env) {
@@ -259,7 +285,7 @@ async function handleAnimeSearch(request, env) {
     while (accepted.length < PAGE_SIZE && hasNextPage &&
            pagesScanned < MAX_PROVIDER_PAGES_PER_REQUEST) {
       // Tenrai's public tier allows four requests per second per egress IP.
-      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 260));
+      if (pagesScanned > 0) await new Promise(resolve => setTimeout(resolve, 500));
       const payload = await fetchTenraiPage(providerPage, filters, sort);
       const providerItems = Array.isArray(payload.data) ? payload.data : [];
       hasNextPage = Boolean(payload.pagination?.has_next_page);
