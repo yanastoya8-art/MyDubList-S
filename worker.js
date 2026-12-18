@@ -153,8 +153,15 @@ function matchesFilters(media, filters) {
   if (includedYears.size && !includedYears.has(Number(year))) return false;
   if (excludedYears.has(Number(year))) return false;
 
-  if (filters.minimumRuntime !== false &&
-      (!Number.isFinite(media.duration) || media.duration < 20)) return false;
+  const minimumRuntime = Math.max(0, Number(filters.minimumRuntimeMinutes) || (filters.minimumRuntime !== false ? 20 : 0));
+  const maximumRuntime = Math.max(0, Number(filters.maximumRuntimeMinutes) || 0);
+  if (minimumRuntime > 0 &&
+      (!Number.isFinite(media.duration) || media.duration < minimumRuntime)) return false;
+  if (maximumRuntime > 0 &&
+      (!Number.isFinite(media.duration) || media.duration > maximumRuntime)) return false;
+
+  const minimumVoteCount = Math.max(0, Number(filters.minimumVoteCount) || 0);
+  if (minimumVoteCount > 0 && Number(media.voteCount || 0) < minimumVoteCount) return false;
 
   if (filters.upcomingOnly === true && media.status !== "NOT_YET_RELEASED") return false;
   if (filters.hideUnreleased !== false && filters.upcomingOnly !== true &&
@@ -426,7 +433,7 @@ async function handleAnimeSearch(request, env) {
         // Strict 13+ gate: a matched title, a known TMDB certification and
         // a minimum age of 13 are all mandatory. Unknowns fail closed.
         if (!verdict || verdict.error || !verdict.matched ||
-            !Number.isFinite(verdict.age) || verdict.age < 13) {
+            !Number.isFinite(verdict.age) || verdict.age < Math.max(13, Number(filters.minimumAge) || 13)) {
           certificationRejected += 1;
           const reason = verdict?.error ? "tmdb_api_error" :
             (verdict?.reason || (!verdict?.matched ? "tmdb_unmatched" :
@@ -526,7 +533,7 @@ async function handleAnimeSearch(request, env) {
       duplicateSeasonEntriesMerged: [...acceptedByCanonicalID.values()].reduce((total, item) =>
         total + Math.max(0, (item.anime_related_anilist_ids || []).length - 1), 0),
       seasonMappingProvider: "AniMap",
-      ageRatingPolicy: "TMDB certification age >= 13; All Ages, below-13, unmatched and unrated titles are excluded.",
+      ageRatingPolicy: "TMDB certification age >= " + Math.max(13, Number(filters.minimumAge) || 13) + "; All Ages, below-threshold, unmatched and unrated titles are excluded.",
       ageRatingProvider: "TMDB",
       elapsedMs: Date.now() - startedAt,
       totalIsApproximate: true
