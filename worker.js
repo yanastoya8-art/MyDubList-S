@@ -147,7 +147,7 @@ function matchesFilters(media, filters) {
   if (filters.hideHentai !== false && media.isAdult === true) return false;
 
   if (filters.hideSpecialsAndOVAs !== false &&
-      ["SPECIAL", "OVA", "ONA"].includes(media.format)) return false;
+      ["SPECIAL", "OVA"].includes(media.format)) return false;
 
   const minScore = Number.isFinite(Number(filters.minimumScore))
     ? Number(filters.minimumScore) : 60;
@@ -293,8 +293,9 @@ async function fetchTenraiPage(page, filters, sort) {
   }
   const minYear = Math.max(1994, Number(filters.minimumYear) || 1994);
   url.searchParams.set("start_date", String(minYear));
+  // ONA is not an OVA or SPECIAL; keep it eligible when this toggle is enabled.
   if (filters.hideSpecialsAndOVAs !== false) {
-    url.searchParams.set("type_exclude", "ova,special,ona,music,cm,pv,tv_special");
+    url.searchParams.set("type_exclude", "ova,special,music,cm,pv,tv_special");
   }
   if (filters.hideUnreleased !== false) {
     url.searchParams.set("status_exclude", "upcoming");
