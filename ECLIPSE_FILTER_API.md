@@ -46,7 +46,7 @@ The endpoint returns TMDB-native search-result objects, with an `anime_identity_
 - Optional minimum vote count, exact included/excluded years and origin-country selections are also applied on the Worker.
 - Hentai, Yuri and Yaoi are excluded by default.
 - Documentary, talk show, podcast, news, musical and reality categories are excluded when Tenrai/MAL metadata exposes them.
-- Specials, OVAs and ONAs are excluded by default.
+- SPECIAL and OVA formats are excluded by default when the hide-specials/OVAs option is enabled; ONA remains eligible unless the explicit format selection excludes it.
 - Format, status, date range, genre/tag inclusion/exclusion and sorting are supported.
 - Results are anime-only and returned in batches of 30.
 
