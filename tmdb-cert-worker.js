@@ -12,7 +12,15 @@ function similarity(left, right) {
   if (!a || !b) return 0;
   if (a === b) return 1;
   const aa = new Set(a.split(" ")), bb = new Set(b.split(" "));
-  return [...aa].filter(x => bb.has(x)).length / Math.max(aa.size, bb.size);
+  const shared = [...aa].filter(x => bb.has(x)).length;
+  const jaccard = shared / Math.max(aa.size, bb.size);
+  // MyAnimeList often appends a subtitle (e.g. "Vampire Reign") that TMDB
+  // omits from its canonical series title. Treat a substantial exact-token
+  // containment as a strong alias match, while requiring at least three
+  // shared tokens and retaining the existing release-year penalty.
+  const shorterSize = Math.min(aa.size, bb.size);
+  const titleContainment = shorterSize >= 3 && shared === shorterSize ? 0.90 : 0;
+  return Math.max(jaccard, titleContainment);
 }
 async function tmdb(path, params, env) {
   if (!env.TMDB_API_KEY) throw new Error("TMDB_API_KEY secret is missing on certification worker.");
@@ -69,12 +77,20 @@ function chooseRating(groups) {
       .filter(x => x.age !== null).sort((a,b) => b.age-a.age);
     if (region && valid.length) byRegion.set(region, valid[0]);
   }
-  for (const region of preferred) if (byRegion.has(region)) {
-    const item = byRegion.get(region);
-    return { region, certification:item.value, age:item.age };
-  }
-  const fallback = [...byRegion.entries()].sort((a,b) => b[1].age-a[1].age || a[0].localeCompare(b[0]))[0];
-  return fallback ? { region:fallback[0], certification:fallback[1].value, age:fallback[1].age } : null;
+  // A preferred region must not downgrade a title when another region has
+  // a stricter, known classification. The browse rule is a minimum age, so
+  // compare all known TMDB certifications and use region preference only to
+  // break ties. Missing certifications still remain unknown and fail closed.
+  const preferredRank = new Map(preferred.map((region, index) => [region, index]));
+  const candidates = [...byRegion.entries()].map(([region, item]) => ({ region, ...item }));
+  candidates.sort((a, b) =>
+    b.age - a.age ||
+    (preferredRank.get(a.region) ?? Number.MAX_SAFE_INTEGER) -
+      (preferredRank.get(b.region) ?? Number.MAX_SAFE_INTEGER) ||
+    a.region.localeCompare(b.region)
+  );
+  const selected = candidates[0];
+  return selected ? { region:selected.region, certification:selected.value, age:selected.age } : null;
 }
 function unofficial(media, details) {
   const companies = (details.production_companies || []).map(x => x.name).filter(Boolean);
