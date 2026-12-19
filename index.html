@@ -23,7 +23,7 @@ small{color:var(--muted)}a{color:#b9adff}
 <section class="panel">
 <h2>Catalogue filters</h2>
 <div class="grid">
-<div><label for="year">Minimum release year</label><input id="year" type="number" min="1994" max="2035" value="1994"></div>
+<div><label for="year">Minimum release year</label><input id="year" type="number" min="1994" max="2035" value="1995"></div>
 <div><label for="score">Minimum score (0–100)</label><input id="score" type="number" min="0" max="100" value="60"></div>
 <div><label for="runtime">Minimum episode runtime (minutes)</label><input id="runtime" type="number" min="0" max="300" value="20"></div>
 <div><label for="sort">Sort results</label><select id="sort"><option value="POPULARITY_DESC">Popularity</option><option value="SCORE_DESC">Highest score</option><option value="TRENDING_DESC">Trending</option><option value="START_DATE_DESC">Newest</option><option value="TITLE_ROMAJI">Title A–Z</option></select></div>
@@ -39,7 +39,7 @@ small{color:var(--muted)}a{color:#b9adff}
 <div class="checks">
 <label><input id="age" type="checkbox" checked disabled> Require TMDB age certification 13+ (mandatory)</label>
 <label><input id="hideUnreleased" type="checkbox" checked> Hide unreleased</label>
-<label><input id="hideSpecials" type="checkbox" checked> Hide specials / OVAs / ONAs</label>
+<label><input id="hideSpecials" type="checkbox" checked> Hide specials / OVAs</label>
 <label><input id="hideAdult" type="checkbox" checked> Exclude hentai</label>
 <label><input id="hideYuri" type="checkbox" checked> Exclude yuri</label>
 <label><input id="hideYaoi" type="checkbox" checked> Exclude yaoi</label>
@@ -57,7 +57,7 @@ small{color:var(--muted)}a{color:#b9adff}
 const $=id=>document.getElementById(id);
 const csv=id=>$(id).value.split(",").map(x=>x.trim()).filter(Boolean);
 const selected=id=>Array.from($(id).selectedOptions).map(x=>x.value);
-const defaults={year:1994,score:60,runtime:20,sort:"POPULARITY_DESC",harem:"exclude",isekai:"any",genresIn:"",genresOut:"",tagsIn:"",tagsOut:"",formats:["TV"],statuses:["FINISHED","RELEASING"],hideUnreleased:true,hideSpecials:true,hideAdult:true,hideYuri:true,hideYaoi:true,hideCategories:true};
+const defaults={year:1995,score:60,runtime:20,sort:"POPULARITY_DESC",harem:"exclude",isekai:"any",genresIn:"",genresOut:"",tagsIn:"",tagsOut:"",formats:["TV"],statuses:["FINISHED","RELEASING"],hideUnreleased:true,hideSpecials:true,hideAdult:true,hideYuri:true,hideYaoi:true,hideCategories:true};
 function payload(){return {providerPage:1,sort:$("sort").value,minimumYear:Math.max(1994,Number($("year").value)||1994),minimumScore:Number($("score").value),minimumRuntimeMinutes:Number($("runtime").value),minimumRuntime:Number($("runtime").value)>0,minimumAge:13,hideAllAges:true,hideBelowPG13:true,hideUnreleased:$("hideUnreleased").checked,hideHentai:$("hideAdult").checked,hideYuri:$("hideYuri").checked,hideYaoi:$("hideYaoi").checked,hideSpecialsAndOVAs:$("hideSpecials").checked,hideUnwantedCategories:$("hideCategories").checked,harem:$("harem").value,isekai:$("isekai").value,includeGenres:csv("genresIn"),excludeGenres:csv("genresOut"),includeTags:csv("tagsIn"),excludeTags:csv("tagsOut"),formats:selected("formats"),statuses:selected("statuses")};}
 function titleOf(x){return x.name||x.title||x.original_name||x.original_title||"Untitled anime"}
 function render(data,ms){const results=Array.isArray(data.results)?data.results:[];$("count").textContent=results.length;$("elapsed").textContent=(ms/1000).toFixed(2)+"s";$("checked").textContent=data.candidatesChecked??"—";$("rejected").textContent=data.certificationRejected??"—";$("pages").textContent=data.pagesScanned??"—";
