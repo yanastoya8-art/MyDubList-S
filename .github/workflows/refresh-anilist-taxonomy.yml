@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths:
       - "scripts/refresh-anilist-taxonomy.mjs"
+      - "dubs/confidence/low/dubbed_english.json"
+      - "dubs/confidence/low/dubbed_spanish.json"
+      - "dubs/mappings/mappings_merged.jsonl"
 
 permissions:
   contents: write
