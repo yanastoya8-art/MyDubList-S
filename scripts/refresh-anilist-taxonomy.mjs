@@ -9,7 +9,8 @@ const outputPath = resolve(root, "assets/anilist-taxonomy.json");
 const checkpointPath = resolve(root, "assets/anilist-taxonomy.checkpoint.json");
 await mkdir(dirname(checkpointPath), { recursive: true });
 const BATCH_SIZE = 30;
-// Keep requests below AniList's burst threshold; 24 batches/minute is the safe target.\nconst DELAY_MS = Math.max(2500, Number(process.env.ANILIST_BATCH_DELAY_MS) || 2500);
+// Keep requests below AniList's burst threshold; 24 batches/minute is the safe target.
+const DELAY_MS = Math.max(2500, Number(process.env.ANILIST_BATCH_DELAY_MS) || 2500);
 const delay = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms));
 
 const [english, spanish, mappingsText] = await Promise.all([
