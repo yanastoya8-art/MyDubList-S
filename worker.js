@@ -143,9 +143,16 @@ async function fetchAniListTaxonomy(aniListIDs) {
     if (cached && cached.expiresAt > now) result.set(rawID, cached.data);
     else missing.push(rawID);
   }
+
+  // Fetch independent 30-ID AniList batches concurrently. Serial batches
+  // multiplied the 12-second upstream timeout by the number of batches,
+  // making cold catalogue requests exceed the iOS client's old timeout.
+  const batches = [];
   for (let start = 0; start < missing.length; start += 30) {
-    const ids = missing.slice(start, start + 30);
-    const query = "query ($ids: [Int]) { Page(page: 1, perPage: 30) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
+    batches.push(missing.slice(start, start + 30));
+  }
+  const query = "query ($ids: [Int]) { Page(page: 1, perPage: 30) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
+  const batchRows = await Promise.all(batches.map(async ids => {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
       headers: { "content-type": "application/json", "accept": "application/json" },
@@ -154,9 +161,15 @@ async function fetchAniListTaxonomy(aniListIDs) {
     });
     if (!response.ok) throw new Error("AniList taxonomy request failed (" + response.status + ")");
     const payload = await response.json();
-    if (Array.isArray(payload.errors) && payload.errors.length) throw new Error("AniList taxonomy GraphQL error: " + String(payload.errors[0]?.message || "unknown error"));
+    if (Array.isArray(payload.errors) && payload.errors.length) {
+      throw new Error("AniList taxonomy GraphQL error: " + String(payload.errors[0]?.message || "unknown error"));
+    }
     const rows = payload?.data?.Page?.media;
     if (!Array.isArray(rows)) throw new Error("AniList taxonomy response was incomplete.");
+    return rows;
+  }));
+
+  for (const rows of batchRows) {
     for (const row of rows) {
       const id = Number(row.id);
       if (!Number.isInteger(id)) continue;
