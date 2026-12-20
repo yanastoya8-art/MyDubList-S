@@ -155,11 +155,22 @@ async function fetchAniListTaxonomy(aniListIDs) {
   const batchRows = await Promise.all(batches.map(async ids => {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
-      headers: { "content-type": "application/json", "accept": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "accept": "application/json",
+        "user-agent": "Mozilla/5.0 (compatible; EclipseMyDubList/1.0; +https://github.com/yanastoya8-art/MyDubList-S)",
+        "origin": "https://anilist.co",
+        "referer": "https://anilist.co/"
+      },
       body: JSON.stringify({ query, variables: { ids } }),
       signal: AbortSignal.timeout(12000)
     });
-    if (!response.ok) throw new Error("AniList taxonomy request failed (" + response.status + ")");
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 700).replace(/\\s+/g, " ");
+      const ray = response.headers.get("cf-ray");
+      throw new Error("AniList taxonomy request failed (" + response.status + ")" +
+        (ray ? " ray=" + ray : "") + (detail ? ": " + detail : ""));
+    }
     const payload = await response.json();
     if (Array.isArray(payload.errors) && payload.errors.length) {
       throw new Error("AniList taxonomy GraphQL error: " + String(payload.errors[0]?.message || "unknown error"));
