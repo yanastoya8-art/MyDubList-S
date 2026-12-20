@@ -7,6 +7,8 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 let dubIndexCache = null;
 const tenraiPageCache = new Map();
 const tmdbAnimeCache = new Map();
+const aniListTaxonomyCache = new Map();
+const ANILIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const browseCursorCache = new Map();
 const TENRAI_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 const TMDB_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -132,6 +134,51 @@ async function loadDubIndex(env) {
   return value;
 }
 
+async function fetchAniListTaxonomy(aniListIDs) {
+  const now = Date.now();
+  const result = new Map();
+  const missing = [];
+  for (const rawID of new Set(aniListIDs.map(Number).filter(Number.isInteger))) {
+    const cached = aniListTaxonomyCache.get(rawID);
+    if (cached && cached.expiresAt > now) result.set(rawID, cached.data);
+    else missing.push(rawID);
+  }
+  for (let start = 0; start < missing.length; start += 30) {
+    const ids = missing.slice(start, start + 30);
+    const query = "query ($ids: [Int]) { Page(page: 1, perPage: 30) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
+    const response = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json" },
+      body: JSON.stringify({ query, variables: { ids } }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error("AniList taxonomy request failed (" + response.status + ")");
+    const payload = await response.json();
+    if (Array.isArray(payload.errors) && payload.errors.length) throw new Error("AniList taxonomy GraphQL error: " + String(payload.errors[0]?.message || "unknown error"));
+    const rows = payload?.data?.Page?.media;
+    if (!Array.isArray(rows)) throw new Error("AniList taxonomy response was incomplete.");
+    for (const row of rows) {
+      const id = Number(row.id);
+      if (!Number.isInteger(id)) continue;
+      const data = {
+        genres: taxonomyInputValues(row.genres).map(canonicalTaxonomyLabel),
+        tags: taxonomyInputValues(row.tags).filter(tag => tag && typeof tag.name === "string").map(tag => ({
+          name: canonicalTaxonomyLabel(tag.name), rank: Number(tag.rank) || 0,
+          isGeneralSpoiler: tag.isGeneralSpoiler === true,
+          isMediaSpoiler: tag.isMediaSpoiler === true,
+          isAdult: tag.isAdult === true
+        })),
+        isAdult: row.isAdult === true
+      };
+      aniListTaxonomyCache.set(id, { data, expiresAt: now + ANILIST_CACHE_TTL_MS });
+      result.set(id, data);
+    }
+  }
+  if (aniListTaxonomyCache.size > 5000) {
+    for (const [id, cached] of aniListTaxonomyCache) if (cached.expiresAt <= Date.now()) aniListTaxonomyCache.delete(id);
+  }
+  return result;
+}
 function matchesFilters(media, filters) {
   // Include/exclude selections must be evaluated against the complete,
   // normalized taxonomy regardless of whether a provider labels an item as
@@ -481,13 +528,22 @@ async function handleAnimeSearch(request, env) {
       const providerItems = Array.isArray(payload.data) ? payload.data : [];
       hasNextPage = Boolean(payload.pagination?.has_next_page);
       const startOffset = providerPage === page ? offset : 0;
+      const mappedAniListIDs = providerItems.slice(startOffset).map(item =>
+        dubIndex.malToAniList.get(Number(item.mal_id))).filter(Number.isInteger);
+      const aniListTaxonomy = await fetchAniListTaxonomy(mappedAniListIDs);
       const candidates = [];
       let nextOffset = startOffset;
 
       for (let itemIndex = startOffset; itemIndex < providerItems.length; itemIndex++) {
         nextOffset = itemIndex + 1;
         const media = fromTenraiAnime(providerItems[itemIndex], dubIndex.malToAniList);
-        if (!media || !dubIndex.malIDs.has(Number(media.idMal)) || !matchesFilters(media, filters)) continue;
+        if (!media || !dubIndex.malIDs.has(Number(media.idMal))) continue;
+        const authoritativeTaxonomy = aniListTaxonomy.get(Number(media.id));
+        if (!authoritativeTaxonomy) continue;
+        media.genres = authoritativeTaxonomy.genres;
+        media.tags = authoritativeTaxonomy.tags;
+        media.isAdult = authoritativeTaxonomy.isAdult || media.isAdult;
+        if (!matchesFilters(media, filters)) continue;
         candidates.push({ media, itemIndex });
         if (candidates.length >= maxCandidatesPerPage) break;
       }
