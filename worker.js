@@ -8,6 +8,7 @@ let dubIndexCache = null;
 const tenraiPageCache = new Map();
 const tmdbAnimeCache = new Map();
 const aniListTaxonomyCache = new Map();
+let aniListTaxonomySnapshotCache = null;
 const ANILIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const browseCursorCache = new Map();
 const TENRAI_PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -134,72 +135,44 @@ async function loadDubIndex(env) {
   return value;
 }
 
-async function fetchAniListTaxonomy(aniListIDs) {
-  const now = Date.now();
+async function loadAniListTaxonomySnapshot(env) {
+  if (aniListTaxonomySnapshotCache) return aniListTaxonomySnapshotCache;
+  const snapshot = await assetJSON(env, "/assets/anilist-taxonomy.json");
+  if (!snapshot || snapshot.source !== "AniList GraphQL" ||
+      !snapshot.records || typeof snapshot.records !== "object" ||
+      !Number.isFinite(Number(snapshot.recordCount)) ||
+      Object.keys(snapshot.records).length < Number(snapshot.recordCount) * 0.9) {
+    throw new Error("AniList taxonomy snapshot is missing or incomplete.");
+  }
+  aniListTaxonomySnapshotCache = snapshot;
+  return snapshot;
+}
+
+async function fetchAniListTaxonomy(aniListIDs, env) {
+  // Read the authoritative AniList GraphQL snapshot packaged with the Worker.
+  // AniList has blocked Cloudflare Worker egress (HTTP 403); making live
+  // GraphQL calls from each catalogue request made the entire anime API fail.
+  // The repository refresh workflow updates this snapshot daily from AniList.
+  const snapshot = await loadAniListTaxonomySnapshot(env);
   const result = new Map();
-  const missing = [];
   for (const rawID of new Set(aniListIDs.map(Number).filter(Number.isInteger))) {
-    const cached = aniListTaxonomyCache.get(rawID);
-    if (cached && cached.expiresAt > now) result.set(rawID, cached.data);
-    else missing.push(rawID);
-  }
-
-  // Fetch independent 30-ID AniList batches concurrently. Serial batches
-  // multiplied the 12-second upstream timeout by the number of batches,
-  // making cold catalogue requests exceed the iOS client's old timeout.
-  const batches = [];
-  for (let start = 0; start < missing.length; start += 30) {
-    batches.push(missing.slice(start, start + 30));
-  }
-  const query = "query ($ids: [Int]) { Page(page: 1, perPage: 30) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
-  const batchRows = await Promise.all(batches.map(async ids => {
-    const response = await fetch("https://graphql.anilist.co", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "accept": "application/json",
-        "user-agent": "Mozilla/5.0 (compatible; EclipseMyDubList/1.0; +https://github.com/yanastoya8-art/MyDubList-S)",
-        "origin": "https://anilist.co",
-        "referer": "https://anilist.co/"
-      },
-      body: JSON.stringify({ query, variables: { ids } }),
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!response.ok) {
-      const detail = (await response.text()).slice(0, 700).replace(/\\s+/g, " ");
-      const ray = response.headers.get("cf-ray");
-      throw new Error("AniList taxonomy request failed (" + response.status + ")" +
-        (ray ? " ray=" + ray : "") + (detail ? ": " + detail : ""));
-    }
-    const payload = await response.json();
-    if (Array.isArray(payload.errors) && payload.errors.length) {
-      throw new Error("AniList taxonomy GraphQL error: " + String(payload.errors[0]?.message || "unknown error"));
-    }
-    const rows = payload?.data?.Page?.media;
-    if (!Array.isArray(rows)) throw new Error("AniList taxonomy response was incomplete.");
-    return rows;
-  }));
-
-  for (const rows of batchRows) {
-    for (const row of rows) {
-      const id = Number(row.id);
-      if (!Number.isInteger(id)) continue;
-      const data = {
-        genres: taxonomyInputValues(row.genres).map(canonicalTaxonomyLabel),
-        tags: taxonomyInputValues(row.tags).filter(tag => tag && typeof tag.name === "string").map(tag => ({
-          name: canonicalTaxonomyLabel(tag.name), rank: Number(tag.rank) || 0,
+    const id = String(rawID);
+    const cached = snapshot.records[id];
+    if (!cached) continue;
+    const data = {
+      genres: taxonomyInputValues(cached.genres).map(canonicalTaxonomyLabel),
+      tags: taxonomyInputValues(cached.tags)
+        .filter(tag => tag && typeof tag.name === "string")
+        .map(tag => ({
+          name: canonicalTaxonomyLabel(tag.name),
+          rank: Number(tag.rank) || 0,
           isGeneralSpoiler: tag.isGeneralSpoiler === true,
           isMediaSpoiler: tag.isMediaSpoiler === true,
           isAdult: tag.isAdult === true
         })),
-        isAdult: row.isAdult === true
-      };
-      aniListTaxonomyCache.set(id, { data, expiresAt: now + ANILIST_CACHE_TTL_MS });
-      result.set(id, data);
-    }
-  }
-  if (aniListTaxonomyCache.size > 5000) {
-    for (const [id, cached] of aniListTaxonomyCache) if (cached.expiresAt <= Date.now()) aniListTaxonomyCache.delete(id);
+      isAdult: cached.isAdult === true
+    };
+    result.set(rawID, data);
   }
   return result;
 }
@@ -554,7 +527,7 @@ async function handleAnimeSearch(request, env) {
       const startOffset = providerPage === page ? offset : 0;
       const mappedAniListIDs = providerItems.slice(startOffset).map(item =>
         dubIndex.malToAniList.get(Number(item.mal_id))).filter(Number.isInteger);
-      const aniListTaxonomy = await fetchAniListTaxonomy(mappedAniListIDs);
+      const aniListTaxonomy = await fetchAniListTaxonomy(mappedAniListIDs, env);
       const candidates = [];
       let nextOffset = startOffset;
 
@@ -678,8 +651,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "mydublist-eclipse", apiPath: API_PATH,
-        tmdbCertificationBinding: Boolean(env.TMDB_CERT_SERVICE) });
+      try {
+        const taxonomy = await loadAniListTaxonomySnapshot(env);
+        return json({ ok: true, service: "mydublist-eclipse", apiPath: API_PATH,
+          tmdbCertificationBinding: Boolean(env.TMDB_CERT_SERVICE),
+          taxonomySource: taxonomy.source, taxonomyRecords: taxonomy.recordCount,
+          taxonomyGeneratedAt: taxonomy.generatedAt });
+      } catch (error) {
+        return json({ ok: false, service: "mydublist-eclipse",
+          error: String(error?.message || error) }, 503);
+      }
     }
     if (url.pathname === API_PATH && request.method === "OPTIONS") return json({});
     if (url.pathname === API_PATH && request.method === "POST") return handleAnimeSearch(request, env);
