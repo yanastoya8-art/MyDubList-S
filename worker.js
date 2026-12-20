@@ -74,6 +74,11 @@ function taxonomyMatches(left, right) {
 function normalizedSet(values) {
   return new Set((Array.isArray(values) ? values : []).map(taxonomyKey).filter(Boolean));
 }
+function taxonomyValues(...collections) {
+  return collections.flatMap(values => Array.isArray(values) ? values : [])
+    .map(value => typeof value === "string" ? value : value?.name)
+    .map(taxonomyKey).filter(Boolean);
+}
 
 async function assetJSON(env, path) {
   const response = await env.ASSETS.fetch(new Request(new URL(path, "https://assets.local")));
@@ -118,8 +123,12 @@ async function loadDubIndex(env) {
 }
 
 function matchesFilters(media, filters) {
-  const genres = normalizedSet(media.genres);
-  const tags = normalizedSet((media.tags || []).map(t => t.name));
+  // Include/exclude selections must be evaluated against the complete,
+  // normalized taxonomy regardless of whether a provider labels an item as
+  // a genre, theme, tag, or demographic. Accept both strings and {name} rows.
+  const genres = new Set(taxonomyValues(media.genres));
+  const tags = new Set(taxonomyValues(media.tags, media.themes, media.demographics));
+  const allTaxonomyValues = [...genres, ...tags];
   const includeGenres = normalizedSet(filters.includeGenres);
   const excludeGenres = normalizedSet(filters.excludeGenres);
   const includeTags = normalizedSet(filters.includeTags);
@@ -129,13 +138,13 @@ function matchesFilters(media, filters) {
   // qualify through either an AniList genre or an AniList tag/theme.
   const includeValues = new Set([...includeGenres, ...includeTags]);
   if (includeValues.size &&
-      ![...includeValues].some(value => [...genres, ...tags].some(actual => taxonomyMatches(value, actual)))) return false;
+      ![...includeValues].some(value => allTaxonomyValues.some(actual => taxonomyMatches(value, actual)))) return false;
 
   // Providers do not expose a consistent genre/theme taxonomy: Harem,
   // Isekai, Slice of Life, Hentai, Yuri and Yaoi can arrive as either an
   // AniList genre or a MAL theme/demographic tag. Treat every user-selected
   // exclusion as a title-level exclusion across BOTH metadata collections.
-  const genreAndThemeValues = [...genres, ...tags];
+  const genreAndThemeValues = allTaxonomyValues;
   if ([...excludeGenres].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
   if ([...excludeTags].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
 
@@ -246,8 +255,10 @@ function fromTenraiAnime(item, malToAniList) {
   const year = item.aired?.prop?.from?.year || item.year || null;
   const tags = [
     ...(Array.isArray(item.themes) ? item.themes : []),
-    ...(Array.isArray(item.demographics) ? item.demographics : [])
-  ].map(entry => ({ name: canonicalTaxonomyLabel(entry.name), rank: 100 }));
+    ...(Array.isArray(item.demographics) ? item.demographics : []),
+    ...(Array.isArray(item.tags) ? item.tags : [])
+  ].map(entry => ({ name: canonicalTaxonomyLabel(typeof entry === "string" ? entry : entry?.name), rank: 100 }))
+    .filter(entry => entry.name);
   const genres = (Array.isArray(item.genres) ? item.genres : []).map(entry => canonicalTaxonomyLabel(entry.name));
   const adultRating = /rx|hentai|erotica/i.test(String(item.rating || ""));
   return {
