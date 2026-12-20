@@ -56,6 +56,28 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Probe AniList GraphQL from GitHub runner
+        run: |
+          node --input-type=module <<'NODE'
+          const query = "query { Media(id: 1, type: ANIME) { id genres isAdult } }";
+          const response = await fetch("https://graphql.anilist.co", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "accept": "application/json",
+              "user-agent": "Eclipse-MyDubList-SmokeTest/1.0"
+            },
+            body: JSON.stringify({ query }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const raw = await response.text();
+          if (!response.ok) throw new Error("AniList probe failed HTTP " + response.status + ": " + raw.slice(0, 1000));
+          const body = JSON.parse(raw);
+          if (!body.data?.Media?.genres || !Array.isArray(body.data.Media.genres)) {
+            throw new Error("AniList probe returned an incomplete taxonomy payload: " + raw.slice(0, 1000));
+          }
+          console.log("PASS AniList GraphQL reachable from GitHub runner:", body.data.Media.genres.join(", "));
+          NODE
 
       - name: Deploy Eclipse anime Worker
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
