@@ -131,8 +131,13 @@ function matchesFilters(media, filters) {
   if (includeValues.size &&
       ![...includeValues].some(value => [...genres, ...tags].some(actual => taxonomyMatches(value, actual)))) return false;
 
-  if ([...excludeGenres].some(x => [...genres].some(actual => taxonomyMatches(x, actual)))) return false;
-  if ([...excludeTags].some(x => [...tags].some(actual => taxonomyMatches(x, actual)))) return false;
+  // Providers do not expose a consistent genre/theme taxonomy: Harem,
+  // Isekai, Slice of Life, Hentai, Yuri and Yaoi can arrive as either an
+  // AniList genre or a MAL theme/demographic tag. Treat every user-selected
+  // exclusion as a title-level exclusion across BOTH metadata collections.
+  const genreAndThemeValues = [...genres, ...tags];
+  if ([...excludeGenres].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
+  if ([...excludeTags].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
 
   if (filters.harem === "include" && ![...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
   if (filters.harem === "exclude" && [...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
