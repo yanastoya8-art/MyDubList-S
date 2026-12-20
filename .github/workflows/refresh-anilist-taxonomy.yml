@@ -1,0 +1,45 @@
+name: Refresh AniList taxonomy snapshot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/refresh-anilist-taxonomy.mjs"
+      - ".github/workflows/refresh-anilist-taxonomy.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-anilist-taxonomy
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout MyDubList-S
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Fetch authoritative AniList taxonomy for all dubbed anime
+        run: node scripts/refresh-anilist-taxonomy.mjs
+      - name: Commit refreshed taxonomy snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/anilist-taxonomy.json
+          if git diff --cached --quiet; then
+            echo "AniList taxonomy snapshot is unchanged."
+          else
+            git commit -m "Refresh AniList anime taxonomy snapshot"
+            git push
+          fi
