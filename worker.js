@@ -134,19 +134,22 @@ function matchesFilters(media, filters) {
   const includeTags = normalizedSet(filters.includeTags);
   const excludeTags = normalizedSet(filters.excludeTags);
 
-  // Genre and theme selections are one combined OR group. A title may
-  // qualify through either an AniList genre or an AniList tag/theme.
+  // First require at least one selected inclusion (genre OR theme/tag).
+  // This is an eligibility check only: passing it never overrides exclusions.
   const includeValues = new Set([...includeGenres, ...includeTags]);
-  if (includeValues.size &&
-      ![...includeValues].some(value => allTaxonomyValues.some(actual => taxonomyMatches(value, actual)))) return false;
+  const matchesAtLeastOneInclusion = includeValues.size === 0 ||
+    [...includeValues].some(selected =>
+      allTaxonomyValues.some(actual => taxonomyMatches(selected, actual)));
+  if (!matchesAtLeastOneInclusion) return false;
 
-  // Providers do not expose a consistent genre/theme taxonomy: Harem,
-  // Isekai, Slice of Life, Hentai, Yuri and Yaoi can arrive as either an
-  // AniList genre or a MAL theme/demographic tag. Treat every user-selected
-  // exclusion as a title-level exclusion across BOTH metadata collections.
-  const genreAndThemeValues = allTaxonomyValues;
-  if ([...excludeGenres].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
-  if ([...excludeTags].some(x => genreAndThemeValues.some(actual => taxonomyMatches(x, actual)))) return false;
+  // Exclusions always take precedence over inclusions. Even if a title
+  // matched one or more included genres/themes above, reject it when ANY
+  // excluded genre/theme/tag/demographic is present in either metadata set.
+  // Example: include "Action", exclude "Harem" => Action + Harem is rejected.
+  const excludedValues = new Set([...excludeGenres, ...excludeTags]);
+  const matchesAnyExclusion = [...excludedValues].some(excluded =>
+    allTaxonomyValues.some(actual => taxonomyMatches(excluded, actual)));
+  if (matchesAnyExclusion) return false;
 
   if (filters.harem === "include" && ![...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
   if (filters.harem === "exclude" && [...tags, ...genres].some(value => taxonomyMatches(value, "harem"))) return false;
