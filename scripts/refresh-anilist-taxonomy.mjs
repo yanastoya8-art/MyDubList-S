@@ -8,7 +8,7 @@ const mappingsPath = resolve(root, "dubs/mappings/mappings_merged.jsonl");
 const outputPath = resolve(root, "assets/anilist-taxonomy.json");
 const checkpointPath = resolve(root, "assets/anilist-taxonomy.checkpoint.json");
 await mkdir(dirname(checkpointPath), { recursive: true });
-const BATCH_SIZE = 30;
+const BATCH_SIZE = 50;
 // Keep requests below AniList's burst threshold; 24 batches/minute is the safe target.
 const DELAY_MS = Math.max(2500, Number(process.env.ANILIST_BATCH_DELAY_MS) || 2500);
 const delay = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms));
@@ -59,7 +59,7 @@ try {
 
 const missingIDs = ids.filter(id => !records[String(id)]);
 const totalBatches = Math.ceil(missingIDs.length / BATCH_SIZE);
-const query = "query ($ids: [Int]) { Page(page: 1, perPage: 30) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
+const query = "query ($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME) { id genres isAdult tags { name rank isGeneralSpoiler isMediaSpoiler isAdult } } } }";
 let completedBatches = 0;
 
 for (let start = 0; start < missingIDs.length; start += BATCH_SIZE) {
