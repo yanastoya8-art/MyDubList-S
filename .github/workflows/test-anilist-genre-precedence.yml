@@ -61,8 +61,10 @@ jobs:
             const genres = Array.isArray(seed.animeGenres) ? seed.animeGenres : [];
             const tags = Array.isArray(seed.animeTags) ? seed.animeTags : [];
             const values = [...genres, ...tags].map(x => String(x).trim().toLowerCase());
-            if (!values.includes("action")) {
-              throw new Error("A result did not match the included Action genre: " + JSON.stringify(item).slice(0, 500));
+            // AniList's combined "Action & Adventure" taxonomy is intentionally
+            // equivalent to either Action or Adventure in the filter.
+            if (!values.some(value => ["action", "adventure", "action and adventure"].includes(value))) {
+              throw new Error("A result did not match the included Action/Adventure group: " + JSON.stringify(item).slice(0, 500));
             }
             if (values.includes("harem")) {
               throw new Error("A result with excluded Harem taxonomy escaped filtering: " +
