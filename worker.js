@@ -666,6 +666,10 @@ async function handleAnimeSearch(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ ok: true, service: "mydublist-eclipse", apiPath: API_PATH,
+        tmdbCertificationBinding: Boolean(env.TMDB_CERT_SERVICE) });
+    }
     if (url.pathname === API_PATH && request.method === "OPTIONS") return json({});
     if (url.pathname === API_PATH && request.method === "POST") return handleAnimeSearch(request, env);
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
