@@ -42,8 +42,7 @@ for (const line of mappingsText.split("\n")) {
 const ids = [...aniListIDs].sort((a, b) => a - b);
 if (!ids.length) throw new Error("No dubbed MAL-to-AniList mappings were found.");
 
-// The checkpoint directory must exist before the first periodic write.
-await mkdir(dirname(checkpointPath), { recursive: true });
+// Resume completed batches when a refresh is restarted after a rate limit.
 
 let records = {};
 try {
