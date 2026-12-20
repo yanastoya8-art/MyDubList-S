@@ -31,7 +31,7 @@ async function tmdb(path, params, env) {
   url.searchParams.set("api_key", env.TMDB_API_KEY);
   const response = await fetch(url, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(12000),
     cf: { cacheEverything: true, cacheTtl: 86400 }
   });
   if (!response.ok) throw new Error("TMDB " + path + " HTTP " + response.status);
