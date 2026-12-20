@@ -8,7 +8,6 @@ on:
     branches: [main]
     paths:
       - "scripts/refresh-anilist-taxonomy.mjs"
-      - ".github/workflows/refresh-anilist-taxonomy.yml"
 
 permissions:
   contents: write
@@ -32,14 +31,21 @@ jobs:
           node-version: "22"
       - name: Fetch authoritative AniList taxonomy for all dubbed anime
         run: node scripts/refresh-anilist-taxonomy.mjs
-      - name: Commit refreshed taxonomy snapshot
+      - name: Commit refreshed taxonomy snapshot or resumable checkpoint
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/anilist-taxonomy.json
+          git add -f assets/anilist-taxonomy.json assets/anilist-taxonomy.checkpoint.json 2>/dev/null || true
           if git diff --cached --quiet; then
-            echo "AniList taxonomy snapshot is unchanged."
+            echo "No AniList snapshot or checkpoint changes to commit."
           else
-            git commit -m "Refresh AniList anime taxonomy snapshot"
-            git push
+            if [ -f assets/anilist-taxonomy.json ]; then
+              git commit -m "Refresh AniList anime taxonomy snapshot"
+            else
+              git commit -m "Save AniList taxonomy refresh checkpoint"
+            fi
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
           fi
