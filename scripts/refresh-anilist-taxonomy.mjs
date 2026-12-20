@@ -7,6 +7,7 @@ const spanishPath = resolve(root, "dubs/confidence/low/dubbed_spanish.json");
 const mappingsPath = resolve(root, "dubs/mappings/mappings_merged.jsonl");
 const outputPath = resolve(root, "assets/anilist-taxonomy.json");
 const checkpointPath = resolve(root, "assets/anilist-taxonomy.checkpoint.json");
+await mkdir(dirname(checkpointPath), { recursive: true });
 const BATCH_SIZE = 30;
 const DELAY_MS = Math.max(2000, Number(process.env.ANILIST_BATCH_DELAY_MS) || 2300);
 const delay = ms => new Promise(resolveDelay => setTimeout(resolveDelay, ms));
