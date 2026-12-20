@@ -71,13 +71,23 @@ function taxonomyMatches(left, right) {
   const a = taxonomyKey(left), b = taxonomyKey(right);
   return a === b || TAXONOMY_EQUIVALENTS.some(group => group.includes(a) && group.includes(b));
 }
-function normalizedSet(values) {
-  return new Set((Array.isArray(values) ? values : []).map(taxonomyKey).filter(Boolean));
+function taxonomyInputValues(values) {
+  if (Array.isArray(values)) return values;
+  if (typeof values === "string") return values.split(/[,;|]/).map(value => value.trim()).filter(Boolean);
+  return values == null ? [] : [values];
+}
+function normalizedSet(...collections) {
+  return new Set(collections.flatMap(taxonomyInputValues)
+    .map(value => typeof value === "string" ? value : (value?.name ?? value?.label ?? value?.value))
+    .map(taxonomyKey).filter(Boolean));
 }
 function taxonomyValues(...collections) {
-  return collections.flatMap(values => Array.isArray(values) ? values : [])
-    .map(value => typeof value === "string" ? value : value?.name)
+  return collections.flatMap(taxonomyInputValues)
+    .map(value => typeof value === "string" ? value : (value?.name ?? value?.label ?? value?.value))
     .map(taxonomyKey).filter(Boolean);
+}
+function firstDefinedArray(...values) {
+  return values.find(value => value !== undefined && value !== null);
 }
 
 async function assetJSON(env, path) {
@@ -129,10 +139,13 @@ function matchesFilters(media, filters) {
   const genres = new Set(taxonomyValues(media.genres));
   const tags = new Set(taxonomyValues(media.tags, media.themes, media.demographics));
   const allTaxonomyValues = [...genres, ...tags];
-  const includeGenres = normalizedSet(filters.includeGenres);
-  const excludeGenres = normalizedSet(filters.excludeGenres);
-  const includeTags = normalizedSet(filters.includeTags);
-  const excludeTags = normalizedSet(filters.excludeTags);
+  // Accept the canonical API fields plus common client-side naming variants.
+  // Some clients serialize a single selection as comma-separated text rather
+  // than an array; normalize both forms before applying the rules.
+  const includeGenres = normalizedSet(firstDefinedArray(filters.includeGenres, filters.includedGenres, filters.genreIncludes));
+  const excludeGenres = normalizedSet(firstDefinedArray(filters.excludeGenres, filters.excludedGenres, filters.genreExclusions, filters.genresExclude));
+  const includeTags = normalizedSet(firstDefinedArray(filters.includeTags, filters.includedTags, filters.themeIncludes, filters.tagIncludes));
+  const excludeTags = normalizedSet(firstDefinedArray(filters.excludeTags, filters.excludedTags, filters.themeExclusions, filters.tagExclusions));
 
   // First require at least one selected inclusion (genre OR theme/tag).
   // This is an eligibility check only: passing it never overrides exclusions.
@@ -256,13 +269,9 @@ function fromTenraiAnime(item, malToAniList) {
   const status = statusText.includes("not yet") ? "NOT_YET_RELEASED" :
     statusText.includes("currently") ? "RELEASING" : "FINISHED";
   const year = item.aired?.prop?.from?.year || item.year || null;
-  const tags = [
-    ...(Array.isArray(item.themes) ? item.themes : []),
-    ...(Array.isArray(item.demographics) ? item.demographics : []),
-    ...(Array.isArray(item.tags) ? item.tags : [])
-  ].map(entry => ({ name: canonicalTaxonomyLabel(typeof entry === "string" ? entry : entry?.name), rank: 100 }))
-    .filter(entry => entry.name);
-  const genres = (Array.isArray(item.genres) ? item.genres : []).map(entry => canonicalTaxonomyLabel(entry.name));
+  const tags = taxonomyValues(item.themes, item.demographics, item.tags)
+    .map(name => ({ name: canonicalTaxonomyLabel(name), rank: 100 }));
+  const genres = taxonomyValues(item.genres).map(name => canonicalTaxonomyLabel(name));
   const adultRating = /rx|hentai|erotica/i.test(String(item.rating || ""));
   return {
     id: aniListID,
