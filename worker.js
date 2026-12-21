@@ -118,6 +118,7 @@ async function loadDubIndex(env) {
   const spanishIDs = new Set((spanish.dubbed || []).map(Number));
   const malIDs = new Set([...englishIDs, ...spanishIDs]);
   const malToAniList = new Map();
+  const aniListToMal = new Map();
   for (const line of mappingsText.split("\n")) {
     if (!line) continue;
     try {
@@ -126,11 +127,12 @@ async function loadDubIndex(env) {
       const aniListID = Number(row.anilist_id);
       if (malIDs.has(malID) && Number.isInteger(aniListID) && aniListID > 0) {
         malToAniList.set(malID, aniListID);
+        if (!aniListToMal.has(aniListID)) aniListToMal.set(aniListID, malID);
       }
     } catch { /* Ignore malformed mapping rows, never fail the whole index. */ }
   }
 
-  const value = { malIDs, englishIDs, spanishIDs, malToAniList };
+  const value = { malIDs, englishIDs, spanishIDs, malToAniList, aniListToMal };
   dubIndexCache = { loadedAt: Date.now(), value };
   return value;
 }
@@ -483,6 +485,23 @@ async function handleAnimeSearch(request, env) {
   let filters;
   try { filters = await request.json(); }
   catch { return json({ error: "Request body must be valid JSON." }, 400); }
+
+  // Fast search eligibility check: TMDB/AniList supply candidates, while
+  // MyDubList remains the authoritative English-or-Spanish dub gate.
+  if (filters.mode === "verify") {
+    const requested = [...new Set((Array.isArray(filters.aniListIds) ? filters.aniListIds : [])
+      .map(Number).filter(value => Number.isInteger(value) && value > 0))].slice(0, 100);
+    try {
+      const index = await loadDubIndex(env);
+      const acceptedAniListIds = requested.filter(id => {
+        const malID = Number(index.aniListToMal.get(id) || 0);
+        return malID > 0 && (index.englishIDs.has(malID) || index.spanishIDs.has(malID));
+      });
+      return json({ source: "MyDubList", acceptedAniListIds, checked: requested.length });
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "MyDubList verification failed" }, 503);
+    }
+  }
 
   const logicalPage = Math.max(1, Math.min(20000, Number(filters.page) || 1));
   const hasExplicitCursor = Number.isFinite(Number(filters.providerPage));
