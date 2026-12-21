@@ -124,4 +124,19 @@ jobs:
           console.log("PASS MyDubList live anime POST:", body.results.length + " results",
             "pages=" + body.pagesScanned, "candidates=" + body.candidatesChecked,
             "elapsed=" + body.elapsedMs + "ms");
+          const animeIDs = [...new Set(body.results.map(item => Number(item.anime_identity_seed?.anilistId))
+            .filter(id => Number.isInteger(id) && id > 0))].slice(0, 10);
+          const verify = await fetch(base + "/api/eclipse/anime", {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/json" },
+            body: JSON.stringify({ mode: "verify", aniListIds: animeIDs }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const verifyBody = await verify.json();
+          if (!verify.ok || !Array.isArray(verifyBody.acceptedAniListIds) ||
+              animeIDs.some(id => !verifyBody.acceptedAniListIds.includes(id))) {
+            throw new Error("MyDubList search verification failed: " + JSON.stringify(verifyBody));
+          }
+          console.log("PASS MyDubList search dub verification:", verifyBody.acceptedAniListIds.length,
+            "verified AniList IDs");
           NODE
