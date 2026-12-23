@@ -227,7 +227,8 @@ function matchesFilters(media, filters) {
 
   const minScore = Number.isFinite(Number(filters.minimumScore))
     ? Number(filters.minimumScore) : 60;
-  if (media.averageScore == null || media.averageScore < minScore) return false;
+  if (filters.ignoreRating !== true &&
+      (media.averageScore == null || media.averageScore < minScore)) return false;
 
   const year = media.startDate?.year;
   const minYear = Math.max(1994, Number(filters.minimumYear) || 1994);
@@ -499,7 +500,23 @@ async function handleAnimeSearch(request, env) {
       const dubIndex = await loadDubIndex(env);
       const sort = tenraiSort("POPULARITY_DESC");
       const acceptedByCanonicalID = new Map();
-      const payload = await fetchTenraiPage(1, { ...filters, query }, sort);
+      // Browse-only genre, score, country and age-rating preferences must
+      // never narrow title search. Keep other anime preferences (year,
+      // runtime, format/status, unwanted categories, etc.) and the mandatory
+      // MyDubList English/Spanish dub qualification.
+      const searchFilters = {
+        ...filters,
+        includeGenres: [], includedGenres: [], genreIncludes: [],
+        excludeGenres: [], excludedGenres: [], genreExclusions: [], genresExclude: [],
+        includeTags: [], includedTags: [], themeIncludes: [], tagIncludes: [],
+        excludeTags: [], excludedTags: [], themeExclusions: [], tagExclusions: [],
+        harem: undefined, isekai: undefined,
+        ignoreRating: true,
+        minimumScore: 0,
+        originCountries: [],
+        minimumAge: 0
+      };
+      const payload = await fetchTenraiPage(1, { ...searchFilters, query }, sort);
       const providerItems = Array.isArray(payload.data) ? payload.data : [];
       const mappedAniListIDs = providerItems.map(item =>
         dubIndex.malToAniList.get(Number(item.mal_id))).filter(Number.isInteger);
@@ -513,20 +530,15 @@ async function handleAnimeSearch(request, env) {
         media.genres = taxonomy.genres;
         media.tags = taxonomy.tags;
         media.isAdult = taxonomy.isAdult || media.isAdult;
-        if (!matchesFilters(media, filters)) continue;
+        if (!matchesFilters(media, searchFilters)) continue;
         candidates.push({ media, itemIndex: candidates.length });
         if (candidates.length >= 40) break;
       }
       const verdicts = await resolveTMDBBatch(candidates, env);
-      const allowedCountries = normalizedSet(filters.originCountries);
-      const minimumAge = Math.max(13, Number(filters.minimumAge) || 13);
       for (let i = 0; i < candidates.length; i++) {
         const verdict = verdicts[i];
         if (!verdict || verdict.error || !verdict.matched ||
-            !Number.isFinite(verdict.age) || verdict.age < minimumAge ||
             verdict.productionVerified !== true) continue;
-        if (allowedCountries.size &&
-            !(verdict.originCountry || []).some(country => allowedCountries.has(String(country).toLowerCase()))) continue;
         const malID = Number(candidates[i].media.idMal);
         const dubLanguages = [
           ...(dubIndex.englishIDs.has(malID) ? ["English"] : []),
