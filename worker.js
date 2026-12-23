@@ -356,6 +356,8 @@ function tenraiSort(sort) {
 
 async function fetchTenraiPage(page, filters, sort) {
   const url = new URL("https://api.tenrai.org/v1/anime");
+  const searchQuery = String(filters.query || "").trim();
+  if (searchQuery) url.searchParams.set("q", searchQuery.slice(0, 300));
   url.searchParams.set("page", String(page));
   url.searchParams.set("limit", String(PROVIDER_PAGE_SIZE));
   url.searchParams.set("order_by", sort[0]);
@@ -485,6 +487,76 @@ async function handleAnimeSearch(request, env) {
   let filters;
   try { filters = await request.json(); }
   catch { return json({ error: "Request body must be valid JSON." }, 400); }
+
+  // Title search is provider-owned: Tenrai performs fuzzy title discovery,
+  // then MyDubList applies its dub gate, AniList taxonomy, TMDB identity,
+  // certification and production checks before returning display-ready rows.
+  if (filters.mode === "search") {
+    const query = String(filters.query || "").trim();
+    if (!query || query.length > 200) return json({ error: "A title query between 1 and 200 characters is required." }, 400);
+    try {
+      const dubIndex = await loadDubIndex(env);
+      const sort = tenraiSort("POPULARITY_DESC");
+      const acceptedByCanonicalID = new Map();
+      const payload = await fetchTenraiPage(1, { ...filters, query }, sort);
+      const providerItems = Array.isArray(payload.data) ? payload.data : [];
+      const mappedAniListIDs = providerItems.map(item =>
+        dubIndex.malToAniList.get(Number(item.mal_id))).filter(Number.isInteger);
+      const aniListTaxonomy = await fetchAniListTaxonomy(mappedAniListIDs, env);
+      const candidates = [];
+      for (const item of providerItems) {
+        const media = fromTenraiAnime(item, dubIndex.malToAniList);
+        if (!media || !dubIndex.malIDs.has(Number(media.idMal))) continue;
+        const taxonomy = aniListTaxonomy.get(Number(media.id));
+        if (!taxonomy) continue;
+        media.genres = taxonomy.genres;
+        media.tags = taxonomy.tags;
+        media.isAdult = taxonomy.isAdult || media.isAdult;
+        if (!matchesFilters(media, filters)) continue;
+        candidates.push({ media, itemIndex: candidates.length });
+        if (candidates.length >= 40) break;
+      }
+      const verdicts = await resolveTMDBBatch(candidates, env);
+      const allowedCountries = normalizedSet(filters.originCountries);
+      const minimumAge = Math.max(13, Number(filters.minimumAge) || 13);
+      for (let i = 0; i < candidates.length; i++) {
+        const verdict = verdicts[i];
+        if (!verdict || verdict.error || !verdict.matched ||
+            !Number.isFinite(verdict.age) || verdict.age < minimumAge ||
+            verdict.productionVerified !== true) continue;
+        if (allowedCountries.size &&
+            !(verdict.originCountry || []).some(country => allowedCountries.has(String(country).toLowerCase()))) continue;
+        const malID = Number(candidates[i].media.idMal);
+        const dubLanguages = [
+          ...(dubIndex.englishIDs.has(malID) ? ["English"] : []),
+          ...(dubIndex.spanishIDs.has(malID) ? ["Spanish"] : [])
+        ];
+        if (!dubLanguages.length) continue;
+        const result = toTMDBSearchResult(candidates[i].media, verdict, dubLanguages);
+        const key = String(result.media_type) + ":" + String(result.id);
+        const existing = acceptedByCanonicalID.get(key);
+        if (existing) {
+          existing.dub_languages = [...new Set([...(existing.dub_languages || []), ...dubLanguages])];
+          existing.anime_related_anilist_ids = [...new Set([
+            ...(existing.anime_related_anilist_ids || [existing.anime_identity_seed.anilistId]),
+            result.anime_identity_seed.anilistId
+          ])];
+        } else {
+          acceptedByCanonicalID.set(key, result);
+        }
+      }
+      return json({
+        source: "MyDubList + Tenrai + TMDB",
+        query,
+        results: [...acceptedByCanonicalID.values()],
+        checked: providerItems.length,
+        candidatesChecked: candidates.length,
+        elapsedMs: Date.now() - startedAt
+      });
+    } catch (error) {
+      return json({ error: "Anime title search failed.", message: String(error?.message || error) }, 502);
+    }
+  }
 
   // Fast search eligibility check: TMDB/AniList supply candidates, while
   // MyDubList remains the authoritative English-or-Spanish dub gate.
