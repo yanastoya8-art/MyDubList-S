@@ -494,6 +494,7 @@ async function handleAnimeSearch(request, env) {
   if (filters.mode === "search") {
     const query = String(filters.query || "").trim();
     if (!query || query.length > 200) return json({ error: "A title query between 1 and 200 characters is required." }, 400);
+    const searchStartedAt = Date.now();
     try {
       const dubIndex = await loadDubIndex(env);
       const sort = tenraiSort("POPULARITY_DESC");
@@ -551,7 +552,7 @@ async function handleAnimeSearch(request, env) {
         results: [...acceptedByCanonicalID.values()],
         checked: providerItems.length,
         candidatesChecked: candidates.length,
-        elapsedMs: Date.now() - startedAt
+        elapsedMs: Date.now() - searchStartedAt
       });
     } catch (error) {
       return json({ error: "Anime title search failed.", message: String(error?.message || error) }, 502);
