@@ -139,4 +139,29 @@ jobs:
           }
           console.log("PASS MyDubList search dub verification:", verifyBody.acceptedAniListIds.length,
             "verified AniList IDs");
+          const titleSearch = await fetch(base + "/api/eclipse/anime", {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/json" },
+            body: JSON.stringify({
+              mode: "search", query: "Attack on Titan",
+              minimumYear: 1994, minimumScore: 0, minimumAge: 13,
+              originCountries: [], hideSpecialsAndOVAs: true, hideUnreleased: false,
+              includeGenres: [], excludeGenres: [], includeTags: [], excludeTags: []
+            }),
+            signal: AbortSignal.timeout(90000)
+          });
+          const titleSearchRaw = await titleSearch.text();
+          let titleSearchBody;
+          try { titleSearchBody = JSON.parse(titleSearchRaw); }
+          catch { throw new Error("MyDubList title search returned non-JSON HTTP " + titleSearch.status + ": " + titleSearchRaw.slice(0, 500)); }
+          if (!titleSearch.ok || !Array.isArray(titleSearchBody.results) ||
+              !titleSearchBody.results.length ||
+              titleSearchBody.results.some(item => item.is_anime_hint !== true ||
+                !item.anime_identity_seed?.anilistId ||
+                !(item.dub_languages || []).some(language => ["English", "Spanish"].includes(language)))) {
+            throw new Error("MyDubList provider-owned title search failed its dubbed-anime contract: " +
+              JSON.stringify(titleSearchBody).slice(0, 1500));
+          }
+          console.log("PASS MyDubList provider-owned title search:", titleSearchBody.results.length,
+            "dub-qualified results in", titleSearchBody.elapsedMs, "ms");
           NODE
